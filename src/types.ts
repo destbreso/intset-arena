@@ -90,4 +90,32 @@ export interface Subject<T = unknown> {
    * that lets each subject choose silently is not measuring the same thing.
    */
   optimize?: (set: T) => void;
+  /**
+   * Set algebra, when the subject has it. Optional per operation: a subject that
+   * cannot intersect gets an empty cell rather than being dropped from the panel
+   * or, worse, quietly credited with the fastest time for doing nothing.
+   */
+  ops?: SetOps<T>;
 }
+
+/**
+ * Every operation returns something, and the benchmark consumes it.
+ *
+ * That is not ceremony. In the incumbent's own benchmark suite all seven
+ * contestants measured between 230 and 282 million operations per second on the
+ * query workload, with a plain `Set` at 279 million, which is what it looks like
+ * when the engine proves the result is unused and deletes the call. A number
+ * that survives elimination is not a measurement of anything.
+ */
+export interface SetOps<T> {
+  and?: (a: T, b: T) => T;
+  or?: (a: T, b: T) => T;
+  andNot?: (a: T, b: T) => T;
+  xor?: (a: T, b: T) => T;
+  /** Members in the result, used both as a timing target and as a checksum. */
+  cardinality?: (a: T) => number;
+  /** Sum of members, so iteration cannot be optimized away either. */
+  checksum?: (a: T) => number;
+}
+
+export type OpName = "and" | "or" | "andNot" | "xor" | "cardinality" | "checksum";

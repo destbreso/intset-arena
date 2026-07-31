@@ -1,4 +1,4 @@
-import { type Subject } from "./types.js";
+import { type SetOps, type Subject } from "./types.js";
 
 /**
  * The panel.
@@ -89,11 +89,19 @@ export async function roaringNative(options: AdapterOptions = {}): Promise<Adapt
         },
         serializedBytes: (set) => (set as RoaringLike).getSerializationSizeInBytes(true),
         optimize: options.runOptimize === true ? (set) => void (set as RoaringLike).runOptimize() : undefined,
+        ops: roaringOps(RoaringBitmap32 as unknown as RoaringStatics),
       } as Subject,
     };
   } catch (error) {
     return missing("roaring", error);
   }
+}
+
+interface RoaringStatics {
+  and: (a: RoaringLike, b: RoaringLike) => RoaringLike;
+  or: (a: RoaringLike, b: RoaringLike) => RoaringLike;
+  andNot: (a: RoaringLike, b: RoaringLike) => RoaringLike;
+  xor: (a: RoaringLike, b: RoaringLike) => RoaringLike;
 }
 
 interface RoaringLike {
@@ -107,8 +115,28 @@ interface RoaringLike {
     bytesInBitsetContainers: number;
   };
   getSerializationSizeInBytes: (portable: boolean) => number;
+  toUint32Array: () => Uint32Array;
   size: number;
 }
+
+/**
+ * Set algebra through the static constructors, which allocate a fresh result
+ * rather than mutating an operand. The in-place variants are faster and are the
+ * wrong thing to time here: they destroy their left operand, so a loop over them
+ * measures a different operation on every iteration.
+ */
+const roaringOps = (statics: RoaringStatics): SetOps<RoaringLike> => ({
+  and: (a, b) => statics.and(a, b),
+  or: (a, b) => statics.or(a, b),
+  andNot: (a, b) => statics.andNot(a, b),
+  xor: (a, b) => statics.xor(a, b),
+  cardinality: (a) => a.size,
+  checksum: (a) => {
+    let total = 0;
+    for (const value of a.toUint32Array()) total += value;
+    return total;
+  },
+});
 
 /**
  * The same library compiled to wasm. Its bytes live in linear memory, where
@@ -141,6 +169,7 @@ export async function roaringWasm(options: AdapterOptions = {}): Promise<Adapter
         size: (set) => (set as RoaringLike).size,
         serializedBytes: (set) => (set as RoaringLike).getSerializationSizeInBytes(true),
         optimize: options.runOptimize === true ? (set) => void (set as RoaringLike).runOptimize() : undefined,
+        ops: roaringOps(RoaringBitmap32 as unknown as RoaringStatics),
       } as Subject,
     };
   } catch (error) {
@@ -153,7 +182,28 @@ interface WordsLike {
   has: (value: number) => boolean;
   size: () => number;
   words: Uint32Array;
+  new_intersection: (other: WordsLike) => WordsLike;
+  new_union: (other: WordsLike) => WordsLike;
+  new_difference: (other: WordsLike) => WordsLike;
+  new_change: (other: WordsLike) => WordsLike;
+  forEach: (fn: (value: number) => void) => void;
 }
+
+/** The `new_*` family allocates a result instead of mutating the receiver. */
+const wordsOps: SetOps<WordsLike> = {
+  and: (a, b) => a.new_intersection(b),
+  or: (a, b) => a.new_union(b),
+  andNot: (a, b) => a.new_difference(b),
+  xor: (a, b) => a.new_change(b),
+  cardinality: (a) => a.size(),
+  checksum: (a) => {
+    let total = 0;
+    a.forEach((value) => {
+      total += value;
+    });
+    return total;
+  },
+};
 
 /** A dense bitset over a `Uint32Array`. Exact under the arrayBuffers counter. */
 export async function typedFastBitSet(): Promise<AdapterResult> {
@@ -172,6 +222,7 @@ export async function typedFastBitSet(): Promise<AdapterResult> {
         },
         has: (set, value) => (set as WordsLike).has(value),
         size: (set) => (set as WordsLike).size(),
+        ops: wordsOps as SetOps<unknown>,
       } as Subject,
     };
   } catch (error) {
@@ -200,6 +251,7 @@ export async function sparseTypedFastBitSet(): Promise<AdapterResult> {
         },
         has: (set, value) => (set as WordsLike).has(value),
         size: (set) => (set as WordsLike).size(),
+        ops: wordsOps as SetOps<unknown>,
       } as Subject,
     };
   } catch (error) {
@@ -233,12 +285,104 @@ export async function bitsetPackage(): Promise<AdapterResult> {
         },
         has: (set, value) => (set as { get: (i: number) => number }).get(value) === 1,
         size: (set) => (set as { cardinality: () => number }).cardinality(),
+        ops: {
+          and: (a, b) => (a as BitSetLike).and(b as BitSetLike),
+          or: (a, b) => (a as BitSetLike).or(b as BitSetLike),
+          andNot: (a, b) => (a as BitSetLike).andNot(b as BitSetLike),
+          xor: (a, b) => (a as BitSetLike).xor(b as BitSetLike),
+          cardinality: (a) => (a as BitSetLike).cardinality(),
+          checksum: (a) => {
+            let total = 0;
+            for (const value of (a as BitSetLike).toArray()) total += value;
+            return total;
+          },
+        } as SetOps<unknown>,
       } as Subject,
     };
   } catch (error) {
     return missing("bitset", error);
   }
 }
+
+interface BitSetLike {
+  and: (other: BitSetLike) => BitSetLike;
+  or: (other: BitSetLike) => BitSetLike;
+  andNot: (other: BitSetLike) => BitSetLike;
+  xor: (other: BitSetLike) => BitSetLike;
+  cardinality: () => number;
+  toArray: () => number[];
+}
+
+/**
+ * Merge-based set algebra over two sorted arrays. Written out rather than
+ * borrowed so the baseline is honest: this is what the alternative to a library
+ * actually costs, roughly twenty lines and no dependency.
+ */
+const mergeOps: SetOps<Uint32Array> = {
+  and: (a, b) => {
+    const out: number[] = [];
+    let i = 0;
+    let j = 0;
+    while (i < a.length && j < b.length) {
+      const left = a[i]!;
+      const right = b[j]!;
+      if (left === right) {
+        out.push(left);
+        i++;
+        j++;
+      } else if (left < right) i++;
+      else j++;
+    }
+    return Uint32Array.from(out);
+  },
+  or: (a, b) => {
+    const out: number[] = [];
+    let i = 0;
+    let j = 0;
+    while (i < a.length || j < b.length) {
+      if (j >= b.length) out.push(a[i++]!);
+      else if (i >= a.length) out.push(b[j++]!);
+      else if (a[i]! === b[j]!) {
+        out.push(a[i++]!);
+        j++;
+      } else if (a[i]! < b[j]!) out.push(a[i++]!);
+      else out.push(b[j++]!);
+    }
+    return Uint32Array.from(out);
+  },
+  andNot: (a, b) => {
+    const out: number[] = [];
+    let i = 0;
+    let j = 0;
+    while (i < a.length) {
+      while (j < b.length && b[j]! < a[i]!) j++;
+      if (j >= b.length || b[j]! !== a[i]!) out.push(a[i]!);
+      i++;
+    }
+    return Uint32Array.from(out);
+  },
+  xor: (a, b) => {
+    const out: number[] = [];
+    let i = 0;
+    let j = 0;
+    while (i < a.length || j < b.length) {
+      if (j >= b.length) out.push(a[i++]!);
+      else if (i >= a.length) out.push(b[j++]!);
+      else if (a[i]! === b[j]!) {
+        i++;
+        j++;
+      } else if (a[i]! < b[j]!) out.push(a[i++]!);
+      else out.push(b[j++]!);
+    }
+    return Uint32Array.from(out);
+  },
+  cardinality: (a) => a.length,
+  checksum: (a) => {
+    let total = 0;
+    for (const value of a) total += value;
+    return total;
+  },
+};
 
 /**
  * A sorted `Uint32Array`. Not a library, and that is the point: below roughly
@@ -267,6 +411,7 @@ export function sortedArray(): AdapterResult {
         return false;
       },
       size: (set) => (set as Uint32Array).length,
+      ops: mergeOps as SetOps<unknown>,
     } as Subject,
   };
 }
@@ -281,6 +426,31 @@ export function nativeSet(): AdapterResult {
       build: (values) => new Set(values),
       has: (set, value) => (set as Set<number>).has(value),
       size: (set) => (set as Set<number>).size,
+      ops: {
+        and: (a, b) => {
+          const out = new Set<number>();
+          for (const v of a as Set<number>) if ((b as Set<number>).has(v)) out.add(v);
+          return out;
+        },
+        or: (a, b) => new Set([...(a as Set<number>), ...(b as Set<number>)]),
+        andNot: (a, b) => {
+          const out = new Set<number>();
+          for (const v of a as Set<number>) if (!(b as Set<number>).has(v)) out.add(v);
+          return out;
+        },
+        xor: (a, b) => {
+          const out = new Set<number>();
+          for (const v of a as Set<number>) if (!(b as Set<number>).has(v)) out.add(v);
+          for (const v of b as Set<number>) if (!(a as Set<number>).has(v)) out.add(v);
+          return out;
+        },
+        cardinality: (a) => (a as Set<number>).size,
+        checksum: (a) => {
+          let total = 0;
+          for (const v of a as Set<number>) total += v;
+          return total;
+        },
+      } as SetOps<unknown>,
     } as Subject,
   };
 }
