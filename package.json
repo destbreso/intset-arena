@@ -1,0 +1,50 @@
+{
+  "name": "intset-arena",
+  "version": "0.0.0",
+  "description": "A benchmark arena for JavaScript integer-set representations: memory measured with the right counter per storage class and named in every cell, plus set-algebra throughput, across workload shapes that flip the ranking.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "bitset",
+    "roaring",
+    "bitmap",
+    "benchmark",
+    "memory",
+    "set",
+    "typescript"
+  ],
+  "author": "David Estévez",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsup": "^8.3.5",
+    "tsx": "^4.23.1",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

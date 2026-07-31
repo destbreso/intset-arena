@@ -1,0 +1,80 @@
+/**
+ * Where a subject's bytes actually live. This is the single most important
+ * property of a subject, because it decides which counter can see them and no
+ * counter can see all four.
+ *
+ * - `typed-array`: an ArrayBuffer on the JS heap's external store. Visible to
+ *   `process.memoryUsage().arrayBuffers`, exactly.
+ * - `js-heap`: ordinary objects, arrays and Maps. Visible to `heapUsed`, but
+ *   only once the collector has settled.
+ * - `native`: an addon's own allocator, invisible to every V8 counter. The only
+ *   honest reading is the library's own, if it exposes one.
+ * - `wasm`: linear memory. There is no live-bytes instrument. The best available
+ *   handle is reserved bytes, which is an upper bound and drifts.
+ */
+export type StorageClass = "typed-array" | "js-heap" | "native" | "wasm";
+
+/**
+ * How a number was obtained, carried alongside the number itself.
+ *
+ * Every memory figure this package prints is labeled with its counter. That is
+ * not decoration: the counters are not interchangeable and not comparable. An
+ * `own-counter` reading from a native addon and a `reserved-upper-bound` from
+ * wasm are different quantities, and a table that stacks them in one column
+ * without saying so has invented a ranking.
+ */
+export type Counter =
+  | "array-buffers" // process.memoryUsage().arrayBuffers delta, settled. Exact.
+  | "heap-used" // process.memoryUsage().heapUsed delta, settled. Close.
+  | "own-counter" // the subject library's own accounting. Trust its docs.
+  | "reserved-upper-bound" // wasm linear memory byteLength. An upper bound only.
+  | "serialized-size"; // bytes the subject writes out. A lower bound on the live form.
+
+/** Whether a figure can be ranked against another figure. */
+export const isExact = (counter: Counter): boolean =>
+  counter === "array-buffers" || counter === "own-counter";
+
+export interface MemoryReading {
+  /** Bytes. Read `counter` before comparing this to anything. */
+  bytes: number;
+  counter: Counter;
+  /**
+   * Set when the reading is not a live-bytes measurement, explaining what it is
+   * instead. Printed in the cell, not hidden in a footnote.
+   */
+  caveat?: string;
+  /**
+   * False when the GC could not be settled, which inflates `array-buffers` and
+   * `heap-used` by whatever garbage happened to be pending. An unsettled
+   * TypedFastBitSet built by repeated `add` reads exactly 2.00x its true size,
+   * because the growth reallocation doubles and the orphan is still counted.
+   * That is a plausible-looking wrong number, which is the dangerous kind.
+   */
+  settled: boolean;
+}
+
+export interface Subject<T = unknown> {
+  name: string;
+  /** Package version, so a result is reproducible. */
+  version?: string;
+  storage: StorageClass;
+  /** Build a set holding exactly `values`. */
+  build: (values: Uint32Array) => T;
+  has: (set: T, value: number) => boolean;
+  size: (set: T) => number;
+  /**
+   * The library's own memory accounting, when it has one. Required for
+   * `native`, because nothing else can see those bytes.
+   */
+  ownBytes?: (set: T) => number;
+  /** Portable-format bytes, when the subject can serialize. */
+  serializedBytes?: (set: T) => number;
+  /**
+   * Declared as a normalized stage rather than folded into `build`, because in
+   * roaring@2.7.0 whether you get compression at all depends on which insertion
+   * path you called: the same set built by `addMany` instead of `addRange`
+   * serializes to over 100x the bytes, and `runOptimize` recovers it. A panel
+   * that lets each subject choose silently is not measuring the same thing.
+   */
+  optimize?: (set: T) => void;
+}
