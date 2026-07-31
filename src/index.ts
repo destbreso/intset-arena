@@ -25,7 +25,7 @@ export {
   wasmReservedBytes,
 } from "./memory.js";
 export type { MeasureResult } from "./memory.js";
-export { isExact } from "./types.js";
+export { counterDescription, isExact, measuresLiveBytes } from "./types.js";
 export type { Counter, MemoryReading, OpName, SetOps, StorageClass, Subject } from "./types.js";
 export {
   assertComparable,
@@ -63,3 +63,12 @@ export {
   portableSerializedBytes,
 } from "./container-model.js";
 export type { ContainerKind, ContainerProfile, ContainerShape } from "./container-model.js";
+export { DEFAULT_PANEL, run, specLabel } from "./run.js";
+export type { RunOptions } from "./run.js";
+export {
+  renderMemory,
+  renderReport,
+  renderTimings,
+  renderWorkloadShape,
+} from "./report.js";
+export type { MemoryCell, WorkloadReport } from "./report.js";

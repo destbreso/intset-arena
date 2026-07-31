@@ -30,9 +30,41 @@ export type Counter =
   | "reserved-upper-bound" // wasm linear memory byteLength. An upper bound only.
   | "serialized-size"; // bytes the subject writes out. A lower bound on the live form.
 
-/** Whether a figure can be ranked against another figure. */
-export const isExact = (counter: Counter): boolean =>
-  counter === "array-buffers" || counter === "own-counter";
+/**
+ * Two independent properties, which an earlier version collapsed into one flag
+ * and mislabeled as a result.
+ *
+ * `measuresLiveBytes` asks whether the number is about memory currently held.
+ * `exact` asks whether it is precise enough to rank on small differences.
+ *
+ * They are not the same question. `heap-used` with a settled collector really
+ * does measure live bytes, agreeing with a heap snapshot to within a fraction of
+ * a percent, but it is not integer-exact, so ranking two subjects a few hundred
+ * bytes apart on it is noise. Calling it "not live bytes" was simply wrong.
+ * Meanwhile `serialized-size` is exactly reproducible and is not a live-bytes
+ * figure at all, since it counts what a write to disk would occupy.
+ */
+export const measuresLiveBytes = (counter: Counter): boolean =>
+  counter === "array-buffers" || counter === "heap-used" || counter === "own-counter";
+
+/** Precise enough that a small difference between two figures is real. */
+export const isExact = (counter: Counter): boolean => counter === "array-buffers";
+
+/** How to describe a counter in a report header, in one clause. */
+export const counterDescription = (counter: Counter): string => {
+  switch (counter) {
+    case "array-buffers":
+      return "live bytes, integer-exact";
+    case "heap-used":
+      return "live bytes, accurate to a fraction of a percent but not to the byte";
+    case "own-counter":
+      return "live bytes as the library's own allocator reports them, quantized to capacity steps";
+    case "reserved-upper-bound":
+      return "reserved pages, an upper bound rather than a measurement of what is held";
+    case "serialized-size":
+      return "bytes a write to disk would occupy, which is a different quantity from what is held";
+  }
+};
 
 export interface MemoryReading {
   /** Bytes. Read `counter` before comparing this to anything. */

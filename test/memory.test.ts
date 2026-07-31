@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { measureIsolated } from "../src/isolate.js";
 import { canSettle, formatReading, measureBuild, settle } from "../src/memory.js";
-import { isExact, type Subject } from "../src/types.js";
+import { counterDescription, isExact, measuresLiveBytes, type Subject } from "../src/types.js";
 import { makeDenseSubject, trueBytes } from "./fixtures/dense.js";
 
 const draw = (n: number, universe: number, seed = 1): Uint32Array => {
@@ -25,12 +25,32 @@ describe("the memory protocol", () => {
     expect(await settle()).toBe(true);
   });
 
-  it("names the counter on every reading, and only ranks the exact ones", () => {
+  /**
+   * Two independent properties. An earlier version had one flag doing both jobs
+   * and got both labels wrong: it called `heap-used` "not live bytes", which it
+   * is, and `own-counter` exact, which it is not, since the allocator moves in
+   * capacity steps and the same 37,792 bytes covers everything from 20 to 30
+   * members per container.
+   */
+  it("separates measuring live bytes from being precise enough to rank on", () => {
+    expect(measuresLiveBytes("array-buffers")).toBe(true);
+    expect(measuresLiveBytes("heap-used")).toBe(true);
+    expect(measuresLiveBytes("own-counter")).toBe(true);
+    expect(measuresLiveBytes("reserved-upper-bound")).toBe(false);
+    expect(measuresLiveBytes("serialized-size")).toBe(false);
+
     expect(isExact("array-buffers")).toBe(true);
-    expect(isExact("own-counter")).toBe(true);
     expect(isExact("heap-used")).toBe(false);
-    expect(isExact("reserved-upper-bound")).toBe(false);
+    expect(isExact("own-counter")).toBe(false);
     expect(isExact("serialized-size")).toBe(false);
+  });
+
+  it("describes every counter without claiming it is something it is not", () => {
+    expect(counterDescription("array-buffers")).toContain("integer-exact");
+    expect(counterDescription("heap-used")).toContain("live bytes");
+    expect(counterDescription("own-counter")).toContain("capacity steps");
+    expect(counterDescription("reserved-upper-bound")).toContain("upper bound");
+    expect(counterDescription("serialized-size")).toContain("different quantity");
   });
 
   it("carries the counter into the formatted cell", () => {

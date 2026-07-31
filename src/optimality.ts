@@ -1,5 +1,5 @@
 import { portableSerializedBytes, profileContainers } from "./container-model.js";
-import { isExact, type Counter, type MemoryReading } from "./types.js";
+import { isExact, measuresLiveBytes, type Counter, type MemoryReading } from "./types.js";
 import { combinatorialBoundBytes, type Workload } from "./workloads.js";
 
 /**
@@ -149,8 +149,10 @@ export function ratiosAgainst(
  */
 export interface RankGroup {
   counter: Counter;
-  /** Whether figures from this counter measure live bytes at all. */
+  /** Precise enough to rank on small differences. */
   exact: boolean;
+  /** About memory currently held, as opposed to reserved or serialized. */
+  live: boolean;
   entries: Array<{ subject: string; reading: MemoryReading }>;
 }
 
@@ -159,7 +161,12 @@ export function rankByCounter(readings: ReadonlyMap<string, MemoryReading>): Ran
   for (const [subject, reading] of readings) {
     let group = groups.get(reading.counter);
     if (group === undefined) {
-      group = { counter: reading.counter, exact: isExact(reading.counter), entries: [] };
+      group = {
+        counter: reading.counter,
+        exact: isExact(reading.counter),
+        live: measuresLiveBytes(reading.counter),
+        entries: [],
+      };
       groups.set(reading.counter, group);
     }
     group.entries.push({ subject, reading });
@@ -167,9 +174,11 @@ export function rankByCounter(readings: ReadonlyMap<string, MemoryReading>): Ran
   for (const group of groups.values()) {
     group.entries.sort((a, b) => a.reading.bytes - b.reading.bytes);
   }
-  // Exact counters first, so the rankable part of the table reads before the
-  // part that is only indicative.
-  return [...groups.values()].sort((a, b) => Number(b.exact) - Number(a.exact));
+  // Live-bytes counters first, exact ones ahead of the rest inside that, so the
+  // most trustworthy part of the table reads before the merely indicative part.
+  return [...groups.values()].sort(
+    (a, b) => Number(b.live) - Number(a.live) || Number(b.exact) - Number(a.exact),
+  );
 }
 
 /**
