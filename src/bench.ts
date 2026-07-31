@@ -59,20 +59,62 @@ const median = (values: number[]): number => {
 };
 
 /**
- * The floor a real call cannot go below: an operation over two sets has to touch
- * their representations, and touching N bytes takes time no matter how good the
- * code is. 64 GB/s is generous for a single core in 2026, so anything faster
- * than this bound is reporting work that did not happen.
+ * The floor a real call cannot go below: an operation over two sets has to read
+ * their representations, and reading N bytes takes time no matter how good the
+ * code is.
+ *
+ * An earlier version hardcoded 64 GB/s here, which was a number I made up. It
+ * is also the wrong KIND of number, because the bound has to hold on whatever
+ * machine the arena runs on, and a laptop and a server are not within a factor
+ * of each other. So it is calibrated instead: the same process measures how fast
+ * it can actually sum a large typed array, which is a pure sequential read with
+ * no allocation, and that becomes the ceiling.
+ *
+ * The calibration is deliberately generous. A real set operation also allocates
+ * a result, chases container pointers and branches, so it cannot reach a flat
+ * scan's rate. Anything measured ABOVE the flat scan is therefore not merely
+ * fast, it is reporting work that did not happen.
  */
-const ASSUMED_PEAK_BYTES_PER_SECOND = 64e9;
+let calibratedBytesPerSecond: number | null = null;
+
+export function calibrateScanRate(): number {
+  if (calibratedBytesPerSecond !== null) return calibratedBytesPerSecond;
+  const words = new Float64Array(1 << 20); // 8 MB, past L2 on any current core
+  for (let i = 0; i < words.length; i++) words[i] = i;
+
+  const scan = (): number => {
+    let total = 0;
+    for (let i = 0; i < words.length; i++) total += words[i]!;
+    return total;
+  };
+
+  for (let warm = 0; warm < 3; warm++) sink += scan();
+
+  const samples: number[] = [];
+  for (let round = 0; round < 5; round++) {
+    const started = process.hrtime.bigint();
+    sink += scan();
+    samples.push(Number(process.hrtime.bigint() - started));
+  }
+  const bestNs = Math.min(...samples);
+  calibratedBytesPerSecond = (words.byteLength / bestNs) * 1e9;
+  return calibratedBytesPerSecond;
+}
+
+/** Override the calibration, for a test that needs a known ceiling. */
+export function setScanRate(bytesPerSecond: number | null): void {
+  calibratedBytesPerSecond = bytesPerSecond;
+}
 
 function eliminationCheck(nsPerOp: number, bytesTouched: number): string | undefined {
   if (bytesTouched <= 0) return undefined;
+  const ceiling = calibrateScanRate();
   const impliedBytesPerSecond = bytesTouched / (nsPerOp / 1e9);
-  if (impliedBytesPerSecond > ASSUMED_PEAK_BYTES_PER_SECOND) {
+  if (impliedBytesPerSecond > ceiling) {
     return (
-      `implies ${(impliedBytesPerSecond / 1e9).toFixed(0)} GB/s over ${bytesTouched} bytes, ` +
-      `which is past what a core can move: the call was probably eliminated`
+      `implies ${(impliedBytesPerSecond / 1e9).toFixed(1)} GB/s over ${bytesTouched} bytes, ` +
+      `past this machine's measured sequential read rate of ` +
+      `${(ceiling / 1e9).toFixed(1)} GB/s: the call was probably eliminated`
     );
   }
   return undefined;

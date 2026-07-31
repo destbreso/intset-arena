@@ -1,3 +1,7 @@
+import {
+  profileContainers,
+  type ContainerProfile,
+} from "./container-model.js";
 import { mulberry32 } from "./prng.js";
 
 /**
@@ -17,10 +21,13 @@ import { mulberry32 } from "./prng.js";
  * bookkeeping costs more than the data. A benchmark that never visits that
  * region is not measuring a tradeoff, it is advertising.
  */
-export const CONTAINER_WIDTH = 65_536;
-
-/** Above this many members a container is stored as a dense bit array. */
-export const ARRAY_TO_BITMAP = 4_096;
+export {
+  ARRAY_TO_BITMAP,
+  CONTAINER_WIDTH,
+  chooseKind,
+  describeProfile,
+  profileContainers,
+} from "./container-model.js";
 
 export interface Workload {
   name: string;
@@ -33,37 +40,43 @@ export interface Workload {
   intent: string;
 }
 
-/** Members per occupied container, the axis the ranking actually turns on. */
+/**
+ * Where a sorted `Uint32Array` stops beating a compressed bitmap, measured
+ * rather than asserted.
+ *
+ * A sorted array costs exactly 4 bytes per member. An array container costs 2
+ * bytes per member plus a fixed cost per container, so the two cross at some
+ * members-per-container ratio and the only question is where. Sweeping the
+ * ratio with the container count held at 400 and every container in the array
+ * regime, roaring's allocator delta crosses below 4n between 22 and 24:
+ *
+ *   22 members per container   37,792 B against 35,200 B   sorted array wins
+ *   24 members per container   37,792 B against 38,400 B   roaring wins
+ *
+ * A previous version of this comment claimed "roughly 25" with nothing behind
+ * it, and a least-squares fit of the per-container overhead suggested 21.6. The
+ * fit was wrong because the allocator moves in capacity steps, so the cost is a
+ * staircase and not a line: the same 37,792 bytes covers everything from 20 to
+ * 30 members per container. Only the sweep answers it.
+ */
+export const SORTED_ARRAY_CROSSOVER = 23;
+
+/**
+ * Mean members per occupied container.
+ *
+ * Kept as a summary and NOT as a classifier. An earlier version chose a
+ * representation from this number, which is wrong whenever the distribution is
+ * not tight: the choice is per container, so a workload split between very
+ * small and very large containers has a mean that describes none of them. Use
+ * `profileContainers` for anything that decides.
+ */
 export function elementsPerContainer(workload: Workload): number {
-  const occupied = new Set<number>();
-  for (const value of workload.values) occupied.add(Math.floor(value / CONTAINER_WIDTH));
-  return occupied.size === 0 ? 0 : workload.values.length / occupied.size;
+  return profileContainers(workload.values).meanMembersPerContainer;
 }
 
-/**
- * Which representation a compressed bitmap would pick for the average container.
- * Reported alongside a row so a reader can see why the ranking moved rather than
- * having to infer it.
- */
-export function expectedContainer(workload: Workload): "array" | "bitmap" | "run" {
-  if (isMostlyRuns(workload)) return "run";
-  return elementsPerContainer(workload) > ARRAY_TO_BITMAP ? "bitmap" : "array";
-}
-
-/**
- * A run container wins when the members are contiguous. The test is whether the
- * run count is small relative to the member count, not whether the set is dense:
- * a solid block of a million consecutive integers is maximally dense and costs
- * two 16-bit words.
- */
-function isMostlyRuns(workload: Workload): boolean {
-  const { values } = workload;
-  if (values.length < 2) return false;
-  let runs = 1;
-  for (let i = 1; i < values.length; i++) {
-    if (values[i]! !== values[i - 1]! + 1) runs++;
-  }
-  return runs * 16 <= values.length;
+/** What the format would actually store for this workload, container by container. */
+export function containerProfile(workload: Workload, assumeRunOptimize = true): ContainerProfile {
+  return profileContainers(workload.values, assumeRunOptimize);
 }
 
 const finish = (name: string, intent: string, raw: number[], universe: number, seed: number): Workload => {

@@ -207,23 +207,47 @@ export async function measureBuild<T>(
     // Prefer the allocator's own total, read as a delta: it answers what holding
     // the set cost, where a per-instance payload figure answers what the
     // containers hold. Those differ by more than 10x on run-heavy data.
+    //
+    // The collector has to settle around a native counter for the same reason it
+    // does around a V8 one, and it is easier to forget here because the bytes are
+    // not V8's. A native handle is freed by its destructor when V8 collects the
+    // wrapper, so an unrelated bitmap going out of scope between the two reads
+    // subtracts its bytes from this one. Without settling, one measurement in a
+    // sweep came back at MINUS 12,192 bytes.
+    const settledBefore = settleGc ? await settle() : false;
     const before = subject.ownBytesTotal?.();
     const set = subject.build(values);
     if (subject.optimize !== undefined) subject.optimize(set);
+    const settledAfter = settleGc ? await settle() : false;
     const after = subject.ownBytesTotal?.();
 
     const payload = subject.ownBytes?.(set);
-    const bytes = before !== undefined && after !== undefined ? after - before : payload!;
+    const usedTotal = before !== undefined && after !== undefined;
+    const bytes = usedTotal ? after! - before! : payload!;
+    const settledOk = !settleGc || (settledBefore && settledAfter);
+
+    const notes: string[] = [];
+    if (usedTotal) {
+      notes.push(
+        "allocator delta, which moves in capacity steps rather than continuously, so " +
+          "differences smaller than one step are not resolvable",
+      );
+      if (payload !== undefined) notes.push(`container payload alone is ${payload} bytes`);
+    }
+    if (!settledOk) {
+      notes.push(
+        "the collector was not settled, and a native counter can go negative when an " +
+          "unrelated handle is freed inside the window",
+      );
+    }
+
     return {
       set,
       reading: {
         bytes,
         counter,
-        settled: true,
-        caveat:
-          payload !== undefined && before !== undefined
-            ? `allocator delta; container payload alone is ${payload} bytes`
-            : undefined,
+        settled: settledOk,
+        caveat: notes.length > 0 ? notes.join("; ") : undefined,
       },
     };
   }
