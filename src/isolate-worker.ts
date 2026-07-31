@@ -23,11 +23,12 @@ process.on("message", (raw) => {
 
       const module = (await import(request.module)) as Record<string, unknown>;
       const picked = request.exportName === undefined ? (module.subject ?? module.default) : module[request.exportName];
-      if (typeof picked !== "object" || picked === null) {
-        send({ status: "threw", message: `no subject exported from ${request.module}` });
+      const resolved = typeof picked === "function" ? await (picked as (spec: unknown) => unknown)(request.spec) : picked;
+      if (typeof resolved !== "object" || resolved === null) {
+        send({ status: "threw", message: `no subject at ${request.exportName ?? "subject"} in ${request.module}` });
         return;
       }
-      const subject = picked as Subject<unknown>;
+      const subject = resolved as Subject<unknown>;
 
       const values = Uint32Array.from(request.values);
       const started = process.hrtime.bigint();

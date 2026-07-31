@@ -42,8 +42,13 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "bitfield-db": "^1.2.3",
+    "bitset": "^5.2.3",
+    "roaring": "^2.7.0",
+    "roaring-wasm": "^1.1.0",
     "tsup": "^8.3.5",
     "tsx": "^4.23.1",
+    "typedfastbitset": "^0.8.0",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
   }

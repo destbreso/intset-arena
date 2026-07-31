@@ -111,9 +111,15 @@ interface WasmInstanceLike {
   exports: Record<string, unknown>;
 }
 type WasmInstanceCtor = new (...args: never[]) => WasmInstanceLike;
+type WasmInstantiate = (...args: never[]) => Promise<WasmInstanceLike | { instance: WasmInstanceLike }>;
 interface WasmGlobal {
   __intsetArenaWasmMemories?: Set<WasmMemoryLike>;
-  WebAssembly?: { Instance: WasmInstanceCtor; Memory: abstract new (...args: never[]) => WasmMemoryLike };
+  WebAssembly?: {
+    Instance: WasmInstanceCtor;
+    Memory: abstract new (...args: never[]) => WasmMemoryLike;
+    instantiate: WasmInstantiate;
+    instantiateStreaming?: WasmInstantiate;
+  };
 }
 
 /**
@@ -131,16 +137,38 @@ export function trackWasmMemory(): void {
   const registry = new Set<WasmMemoryLike>();
   global.__intsetArenaWasmMemories = registry;
 
-  const Original = wasm.Instance;
-  const Patched = function (this: unknown, ...args: never[]): WasmInstanceLike {
-    const instance = new Original(...args);
+  const harvest = (instance: WasmInstanceLike): void => {
     for (const value of Object.values(instance.exports)) {
       if (value instanceof wasm.Memory) registry.add(value);
     }
+  };
+
+  const Original = wasm.Instance;
+  const Patched = function (this: unknown, ...args: never[]): WasmInstanceLike {
+    const instance = new Original(...args);
+    harvest(instance);
     return instance;
   } as unknown as WasmInstanceCtor;
   Patched.prototype = Original.prototype;
   wasm.Instance = Patched;
+
+  // Patching the constructor alone is not enough, and finding that out cost a
+  // cell that read a confident 0 bytes: `WebAssembly.instantiate` builds its
+  // instance internally and never goes through `new WebAssembly.Instance`.
+  // roaring-wasm takes that path, so the tracker saw nothing and the arena
+  // reported a 179 KB bitmap as free.
+  const wrapInstantiate = (original: WasmInstantiate): WasmInstantiate =>
+    async function (this: unknown, ...args: never[]) {
+      const result = await original.apply(this, args);
+      const instance = "instance" in result ? result.instance : result;
+      harvest(instance);
+      return result;
+    } as WasmInstantiate;
+
+  wasm.instantiate = wrapInstantiate(wasm.instantiate);
+  if (wasm.instantiateStreaming !== undefined) {
+    wasm.instantiateStreaming = wrapInstantiate(wasm.instantiateStreaming);
+  }
 }
 
 export interface MeasureResult<T> {
@@ -169,36 +197,75 @@ export async function measureBuild<T>(
   const counter = counterFor(subject.storage);
 
   if (subject.storage === "native") {
-    const set = subject.build(values);
-    if (subject.optimize !== undefined) subject.optimize(set);
-    if (subject.ownBytes === undefined) {
+    if (subject.ownBytesTotal === undefined && subject.ownBytes === undefined) {
       throw new Error(
         `subject "${subject.name}" is native, so no V8 counter can see its bytes, ` +
-          `and it does not provide ownBytes(). There is no honest reading to take.`,
+          `and it provides neither ownBytesTotal() nor ownBytes(). There is no ` +
+          `honest reading to take.`,
       );
     }
+    // Prefer the allocator's own total, read as a delta: it answers what holding
+    // the set cost, where a per-instance payload figure answers what the
+    // containers hold. Those differ by more than 10x on run-heavy data.
+    const before = subject.ownBytesTotal?.();
+    const set = subject.build(values);
+    if (subject.optimize !== undefined) subject.optimize(set);
+    const after = subject.ownBytesTotal?.();
+
+    const payload = subject.ownBytes?.(set);
+    const bytes = before !== undefined && after !== undefined ? after - before : payload!;
     return {
       set,
-      reading: { bytes: subject.ownBytes(set), counter, settled: true },
+      reading: {
+        bytes,
+        counter,
+        settled: true,
+        caveat:
+          payload !== undefined && before !== undefined
+            ? `allocator delta; container payload alone is ${payload} bytes`
+            : undefined,
+      },
     };
   }
 
   if (subject.storage === "wasm") {
+    // There is no live-bytes instrument for linear memory, and a delta of
+    // reserved pages is not a substitute for one. Measured: roaring-wasm
+    // reserves its pool when the module initializes and does not grow it for
+    // any of these workloads, so the delta is 0 for a bitmap that serializes to
+    // 200 KB. Printed as a memory figure that reads as "free", which is a worse
+    // answer than admitting the instrument does not exist.
+    //
+    // So the comparable number is the serialized size, labeled as the lower
+    // bound it is, and total reserved travels beside it as context about the
+    // process rather than about this set.
     const before = wasmReservedBytes();
     const set = subject.build(values);
     if (subject.optimize !== undefined) subject.optimize(set);
-    const delta = wasmReservedBytes() - before;
+    const grew = wasmReservedBytes() - before;
+    const reserved = wasmReservedBytes();
     const serialized = subject.serializedBytes?.(set);
+
+    if (serialized === undefined) {
+      throw new Error(
+        `subject "${subject.name}" runs in wasm, where no counter reports live bytes, and ` +
+          `it cannot report a serialized size either. There is no honest reading to take.`,
+      );
+    }
+
     return {
       set,
       reading: {
-        bytes: delta,
-        counter,
+        bytes: serialized,
+        counter: "serialized-size",
         settled: true,
         caveat:
-          `reserved linear memory, an upper bound that never shrinks` +
-          (serialized !== undefined ? `; serialized size is ${serialized} bytes` : "") +
-          (before === 0 && delta === 0 ? `; call trackWasmMemory() before loading the subject` : ""),
+          `no live-bytes instrument exists for linear memory, so this is the serialized ` +
+          `size, a lower bound on the live form` +
+          (reserved > 0
+            ? `; the process reserves ${reserved} bytes of linear memory in total` +
+              (grew > 0 ? ` and grew by ${grew} building this set` : ` and did not grow building this set`)
+            : `; no linear memory was tracked, so call trackWasmMemory() before importing the subject`),
       },
     };
   }

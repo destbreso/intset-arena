@@ -66,7 +66,14 @@ describe("the memory protocol", () => {
     expect(reading).toEqual({ bytes: 40, counter: "own-counter", settled: true });
   });
 
-  it("labels a wasm reading as the upper bound it is", async () => {
+  /**
+   * A wasm subject gets the serialized size, not a page-reservation delta.
+   * Measured on roaring-wasm 1.1.0: the module reserves its pool at init and
+   * does not grow it for any workload in the default panel, so the delta is 0
+   * for a bitmap that serializes to 200 KB. A zero in a memory column reads as
+   * free, which is worse than saying the instrument does not exist.
+   */
+  it("gives a wasm subject its serialized size, and says why", async () => {
     const wasmish: Subject<{ n: number }> = {
       name: "wasmish",
       storage: "wasm",
@@ -76,9 +83,20 @@ describe("the memory protocol", () => {
       serializedBytes: (set) => set.n * 2,
     };
     const { reading } = await measureBuild(wasmish, draw(10, 1000));
-    expect(reading.counter).toBe("reserved-upper-bound");
-    expect(reading.caveat).toContain("upper bound");
-    expect(reading.caveat).toContain("serialized size is 20 bytes");
+    expect(reading.counter).toBe("serialized-size");
+    expect(reading.bytes).toBe(20);
+    expect(reading.caveat).toContain("lower bound");
+  });
+
+  it("refuses a wasm subject that cannot report a size at all", async () => {
+    const opaque: Subject<{ n: number }> = {
+      name: "opaque-wasm",
+      storage: "wasm",
+      build: () => ({ n: 1 }),
+      has: () => true,
+      size: () => 1,
+    };
+    await expect(measureBuild(opaque, draw(10, 1000))).rejects.toThrow(/no honest reading/);
   });
 
   it("runs the declared optimize stage before reading, never silently", async () => {

@@ -63,10 +63,23 @@ export interface Subject<T = unknown> {
   has: (set: T, value: number) => boolean;
   size: (set: T) => number;
   /**
-   * The library's own memory accounting, when it has one. Required for
-   * `native`, because nothing else can see those bytes.
+   * The library's own memory accounting, when it has one. A `native` subject
+   * needs one of this and `ownBytesTotal`, because nothing else can see those
+   * bytes at all.
+   *
+   * Where both exist they answer different questions and the arena reports the
+   * delta, not this. In roaring@2.7.0 `statistics()` sums container payload
+   * while `getRoaringUsedMemory()` sums what the allocator handed out: for one
+   * million consecutive integers that is 96 bytes against 1,024. Neither is
+   * wrong and quoting them under one label would be.
    */
   ownBytes?: (set: T) => number;
+  /**
+   * A process-wide byte counter belonging to the subject's library, read as a
+   * delta around the build. This is what a native addon usually exposes, and it
+   * is the figure that answers "what did holding this cost me".
+   */
+  ownBytesTotal?: () => number;
   /** Portable-format bytes, when the subject can serialize. */
   serializedBytes?: (set: T) => number;
   /**

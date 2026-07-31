@@ -22,8 +22,14 @@ import { type MemoryReading } from "./types.js";
 export interface IsolatedRequest {
   /** Module to import in the child. Must export `subject` or a default subject. */
   module: string;
-  /** Named export to read, when the module exports several subjects. */
+  /**
+   * Named export to read. Either a `Subject` directly, or a factory taking
+   * `spec` and returning one (possibly a promise), which is how the panel's
+   * async adapters are reached from inside the child.
+   */
   exportName?: string;
+  /** Passed to the export when it is a factory. */
+  spec?: unknown;
   values: number[];
   /** Kill the child after this long. A subject that cannot finish is a result. */
   timeoutMs?: number;
