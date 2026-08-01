@@ -23,6 +23,7 @@ export {
   measureBuild,
   resolveGc,
   settle,
+  settleCounter,
   trackWasmMemory,
   wasmReservedBytes,
 } from "./memory.js";

@@ -62,6 +62,36 @@ export async function settle(rounds = 3): Promise<boolean> {
   return true;
 }
 
+/**
+ * Settle until the counter about to be read stops moving.
+ *
+ * A fixed three rounds is not enough, and the case that proved it is the reason
+ * the warm-up exists at all. A subject that allocates 131,072 bytes of external
+ * backing store, discarded before the measured build, was still holding them
+ * after three rounds; the collection then landed INSIDE the measurement window
+ * and freed exactly as much as the new build allocated, so `arrayBuffers`
+ * reported a net **zero** for sixteen bitmap containers. The cell printed 2,304
+ * bytes for a set that occupies 131,072, while the two rows beside it, the same
+ * subject on a different insertion path, printed 131,072 correctly. Same
+ * protocol, same process, three different answers, which is the signature of a
+ * window that is not quiescent rather than of a subject that varies.
+ *
+ * So the pre-measurement settle is a fixed point on the quantity being read,
+ * not a fixed number of passes. The cap exists because a process that genuinely
+ * cannot go quiet should say so rather than spin.
+ */
+export async function settleCounter(counter: Counter, maxRounds = 12): Promise<boolean> {
+  if (resolveGc() === null) return false;
+  let previous = readCounter(counter);
+  for (let i = 0; i < maxRounds; i++) {
+    await settle(2);
+    const current = readCounter(counter);
+    if (current === previous) return true;
+    previous = current;
+  }
+  return false;
+}
+
 const counterFor = (storage: StorageClass): Counter => {
   switch (storage) {
     case "typed-array":
@@ -354,8 +384,14 @@ export async function measureBuild<T>(
   const heapBased = counter === "heap-used" || counter === "heap-and-buffers";
   const warmed = heapBased && (options.warmUp ?? true);
   let drift = 0;
+  let quiesced = true;
   if (warmed) {
     await warmUp(subject, values);
+    // The warm-up's own allocation has to be gone before the window opens, and
+    // "gone" means the counter stopped moving, not that three passes ran. See
+    // `settleCounter`: without this the warm-up's buffers were freed inside the
+    // measurement and cancelled the build being measured.
+    quiesced = !settleGc || (await settleCounter(counter));
     drift = await nullWindow(counter, settleGc);
   }
 
@@ -395,6 +431,12 @@ export async function measureBuild<T>(
       `built once and discarded before this reading, so it is the set and not the ` +
         `first-call compilation of the code that builds it`,
     );
+    if (!quiesced) {
+      notes.push(
+        "NOT QUIESCENT: the counter was still moving when the window opened, so the discarded " +
+          "warm-up may have been freed inside it, which subtracts from the figure without a sign",
+      );
+    }
     // Stated whenever the figure is within a small multiple of the instrument's
     // own drift, which is the only regime where the two are confusable.
     if (drift > 0 && Math.abs(bytes) < drift * 4) {

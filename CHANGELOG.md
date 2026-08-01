@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- **The warm-up introduced the failure the warm-up was supposed to prevent, and this closes it.** Building once and discarding leaves that build's bytes alive until the collector takes them, and three fixed passes did not always take 131,072 bytes of external backing store. The collection then landed inside the measurement window and freed exactly as much as the measured build had just allocated, so the counter read a net **zero** for sixteen bitmap containers: one cell printed 2,304 bytes for a set occupying 131,072, with the same subject on two other insertion paths printing 131,072 correctly in the rows beside it. Three answers under one protocol is a window that is not quiescent, not a subject that varies. The pre-measurement settle is now a fixed point on the counter about to be read rather than a fixed number of passes, and a reading taken from a window that never went quiet says NOT QUIESCENT on the cell.
+
 ## 0.2.1
 
 - **Throughput rows are labeled by the panel spec, not by the subject's self-reported name.** A subject names itself, and two panel entries can resolve to the same name while being genuinely different arms: two builds of one package raced against each other, one library at two versions, a module under two configurations it does not reflect in its name. The report was printing two rows under one label, which is worse than not running the comparison, because it still looks like a result. Found on the first A/B run anyone attempted with this harness. The memory tables were already labeled this way, so the two tables now line up as a side effect.

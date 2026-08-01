@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { measureIsolated, siblingPath } from "../src/isolate.js";
 import { createSubject, type PanelSpec } from "../src/panel-entry.js";
+import { settleCounter } from "../src/memory.js";
 import { counterDescription, isExact, measuresLiveBytes } from "../src/types.js";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/split.ts", import.meta.url));
@@ -199,5 +200,54 @@ describe("subjects the arena has never heard of", () => {
   it("reports an unreachable module as an absent subject, not a crashed run", async () => {
     const outcome = await measure({ id: "ghost", module: "./no-such-package-anywhere.js" }, [1, 2, 3]);
     expect(outcome.status).toBe("threw");
+  });
+});
+
+describe("the window has to be quiet before it opens", () => {
+  /**
+   * The warm-up introduced a failure the warm-up was not supposed to have.
+   *
+   * Building once and discarding leaves that build's bytes on the heap until the
+   * collector takes them, and three fixed passes did not always take 131,072
+   * bytes of external backing store. The collection then landed inside the
+   * measurement window and freed exactly as much as the measured build had just
+   * allocated, so the counter read a net ZERO for sixteen bitmap containers: the
+   * cell printed 2,304 bytes for a set that occupies 131,072, with the same
+   * subject on two other insertion paths printing 131,072 correctly in the rows
+   * beside it. Three answers, one protocol, which is a window that is not
+   * quiescent rather than a subject that varies.
+   *
+   * The pre-measurement settle is now a fixed point on the counter being read.
+   */
+  it("keeps the reading stable across repeats of the same measurement", async () => {
+    const spec = { id: "split", module: FIXTURE, storage: "mixed" };
+    const values = thin(3_000, 100_003);
+    const readings: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const outcome = await measure(spec, values);
+      expect(outcome.status).toBe("ok");
+      if (outcome.status === "ok") readings.push(outcome.reading.bytes);
+    }
+    // Three isolated children measuring the same set must not disagree by more
+    // than the drift they each report. A cancelled window shows up here as one
+    // reading near zero beside two full ones.
+    const smallest = Math.min(...readings);
+    const largest = Math.max(...readings);
+    expect(smallest).toBeGreaterThan(largest * 0.5);
+  });
+
+  it("settles the counter itself to a fixed point, not a fixed number of passes", async () => {
+    // Allocate and drop a large backing store, then ask for quiet on the counter
+    // that would see it. The point is the return value: it says whether the
+    // process actually went quiet, rather than assuming three passes did it.
+    const churn = (): number => {
+      const buffers = Array.from({ length: 32 }, () => new Uint32Array(2_048));
+      return buffers.length;
+    };
+    expect(churn()).toBe(32);
+    expect(await settleCounter("array-buffers")).toBe(true);
+    const before = process.memoryUsage().arrayBuffers;
+    expect(await settleCounter("array-buffers")).toBe(true);
+    expect(process.memoryUsage().arrayBuffers).toBe(before);
   });
 });
