@@ -144,6 +144,20 @@ export function renderTimings(timings: readonly OpTiming[]): string {
   }
 
   const out: string[] = [];
+  // The same rule the memory tables enforce across counters, enforced here
+  // across races, and for a reason found the hard way: two operations timed one
+  // after another in one process are not comparable, because the later race
+  // inherits the heap the earlier one left and its results are a different
+  // size. Read across these tables and a subject whose four operations cost the
+  // same when interleaved looks 4x apart.
+  if (byOp.size > 1) {
+    out.push("");
+    out.push(
+      "Arms are interleaved within a race and not across races, so a figure is comparable to the " +
+        "others **in its own table** and to nothing else. Reading one operation as cheaper than " +
+        "another across these tables is not a comparison this harness made.",
+    );
+  }
   for (const [op, rows] of byOp) {
     const sorted = [...rows].sort((a, b) => a.nsPerOp - b.nsPerOp);
     const best = sorted[0]!.nsPerOp;
