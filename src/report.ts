@@ -157,6 +157,17 @@ export function renderTimings(timings: readonly OpTiming[]): string {
         "others **in its own table** and to nothing else. Reading one operation as cheaper than " +
         "another across these tables is not a comparison this harness made.",
     );
+    out.push("");
+    out.push(
+      "KNOWN DEFECT, stated because it is not fixed yet: every workload's races run in ONE " +
+        "process, so a workload measured late inherits the heap the earlier ones left, and that " +
+        "does not fall equally on every subject. Measured on identical code, the same subject and " +
+        "the same workload: a pure-JavaScript arm read 75.6 us with its workload placed first and " +
+        "191.0 us placed third, while the native arm beside it moved from 10.3 to 11.4. Settling " +
+        "the collector between workloads does not recover it. Until each workload's race gets its " +
+        "own process, a multi-workload run is biased toward subjects that allocate outside the V8 " +
+        "heap, and a single-workload run is the only unbiased throughput figure this tool produces.",
+    );
   }
   for (const [op, rows] of byOp) {
     const sorted = [...rows].sort((a, b) => a.nsPerOp - b.nsPerOp);
