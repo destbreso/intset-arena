@@ -1,6 +1,6 @@
 {
   "name": "intset-arena",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "A benchmark arena for JavaScript integer-set representations: memory measured with the right counter per storage class and named in every cell, plus set-algebra throughput, across workload shapes that flip the ranking.",
   "type": "module",
   "exports": {
@@ -16,6 +16,7 @@
   },
   "files": [
     "dist",
+    "assets",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -25,7 +26,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "chart": "node dist/cli.js --memory-only --svg assets/memory.svg --out /dev/null"
   },
   "keywords": [
     "bitset",
@@ -48,10 +50,18 @@
     "typedfastbitset": "*"
   },
   "peerDependenciesMeta": {
-    "bitset": { "optional": true },
-    "roaring": { "optional": true },
-    "roaring-wasm": { "optional": true },
-    "typedfastbitset": { "optional": true }
+    "bitset": {
+      "optional": true
+    },
+    "roaring": {
+      "optional": true
+    },
+    "roaring-wasm": {
+      "optional": true
+    },
+    "typedfastbitset": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

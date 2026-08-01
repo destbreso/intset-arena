@@ -2,6 +2,7 @@
 import { realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { renderMemoryChart } from "./chart.js";
 import { PANEL_IDS, type PanelSpec } from "./panel-entry.js";
 import { renderReport } from "./report.js";
 import { DEFAULT_PANEL, run, specLabel } from "./run.js";
@@ -39,6 +40,7 @@ Options
   -o, --op <name>          Operation to time, repeatable. Default: and, or.
       --memory-only        Skip the throughput axis, which is much the slower one.
       --out <file>         Write the markdown report here instead of stdout.
+      --svg <file>         Also write the memory chart here, one panel per counter.
       --timeout <ms>       Give up on one measurement. Default: 120000.
       --max-old-space <mb> Cap the child's heap, so an OOM is a cell and not a crash.
                            Bounds js-heap subjects only: ArrayBuffers live outside
@@ -124,6 +126,7 @@ interface Parsed {
   ops: OpName[];
   memoryOnly: boolean;
   out?: string;
+  svg?: string;
   timeoutMs?: number;
   maxOldSpaceMb?: number;
   mode: "run" | "help" | "list";
@@ -170,6 +173,10 @@ export function parseArgs(argv: readonly string[]): Parsed {
         break;
       case "--out":
         parsed.out = next(i, flag);
+        i++;
+        break;
+      case "--svg":
+        parsed.svg = next(i, flag);
         i++;
         break;
       case "--timeout":
@@ -226,6 +233,11 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     timeoutMs: parsed.timeoutMs,
     maxOldSpaceMb: parsed.maxOldSpaceMb,
   });
+
+  if (parsed.svg !== undefined) {
+    writeFileSync(parsed.svg, renderMemoryChart(reports, { title: "bytes held, by counter" }), "utf8");
+    process.stderr.write(`wrote ${parsed.svg}\n`);
+  }
 
   const markdown = renderReport(reports);
   if (parsed.out === undefined) process.stdout.write(markdown);

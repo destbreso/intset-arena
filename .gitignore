@@ -6,3 +6,4 @@ coverage/
 
 # CLI output
 cache-arena-report/
+*.tgz

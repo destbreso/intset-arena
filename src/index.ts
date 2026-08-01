@@ -12,6 +12,8 @@ export {
 } from "./adapters.js";
 export type { AdapterOptions, AdapterResult, Insertion } from "./adapters.js";
 export { checkAgainstSet, ELIMINATION_MARGIN, raceOp, readSink } from "./bench.js";
+export { abbreviateBytes, PALETTE, renderMemoryChart, shortWorkloadName } from "./chart.js";
+export type { ChartOptions } from "./chart.js";
 export type { BenchOptions, OpTiming } from "./bench.js";
 export { measureIsolated } from "./isolate.js";
 export type { IsolatedOutcome, IsolatedRequest } from "./isolate.js";

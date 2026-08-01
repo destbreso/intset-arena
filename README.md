@@ -97,6 +97,10 @@ Measured on an Apple M4, Node 22.14, roaring 2.7.0, roaring-wasm 1.1.0, typedfas
 
 The same subjects, and everything about the answer changes: five orders of magnitude of spread on the first shape, less than two on the second, and a different representation in front.
 
+![Bytes held by each subject across the seven default workloads, on a shared log scale, in one panel per counter](assets/memory.svg)
+
+One panel per counter, sharing a log scale so the shapes can be read against each other without any line implying a ranking across a panel boundary. The crossing in the top panel is the whole argument: a sorted `Uint32Array` starts five orders of magnitude below the dense bitsets and ends above them.
+
 ## When not to use a compressed bitmap
 
 Both ends are real and the arena is built to show them.
