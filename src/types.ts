@@ -11,8 +11,21 @@
  *   honest reading is the library's own, if it exposes one.
  * - `wasm`: linear memory. There is no live-bytes instrument. The best available
  *   handle is reserved bytes, which is an upper bound and drifts.
+ * - `mixed`: both of the first two at once, which is what any pure-JavaScript
+ *   container model is. Payload sits in typed arrays and the per-container
+ *   bookkeeping sits in ordinary objects, and neither counter alone sees the
+ *   set. This class exists because assigning one anyway produces a confidently
+ *   wrong number rather than a rough one: measured on a set of 10,000 values
+ *   spread over a billion, `arrayBuffers` reads exactly ZERO while the set
+ *   costs 2.25 MB, because V8 keeps a small typed array's 216-byte wrapper on
+ *   the heap and its backing store is too small to register.
  */
-export type StorageClass = "typed-array" | "js-heap" | "native" | "wasm";
+export type StorageClass =
+  | "typed-array"
+  | "js-heap"
+  | "native"
+  | "wasm"
+  | "mixed";
 
 /**
  * How a number was obtained, carried alongside the number itself.
@@ -26,9 +39,28 @@ export type StorageClass = "typed-array" | "js-heap" | "native" | "wasm";
 export type Counter =
   | "array-buffers" // process.memoryUsage().arrayBuffers delta, settled. Exact.
   | "heap-used" // process.memoryUsage().heapUsed delta, settled. Close.
+  | "heap-and-buffers" // both of the above, summed. See below.
   | "own-counter" // the subject library's own accounting. Trust its docs.
   | "reserved-upper-bound" // wasm linear memory byteLength. An upper bound only.
   | "serialized-size"; // bytes the subject writes out. A lower bound on the live form.
+
+/**
+ * The one sum this package permits, and the reason it is not a contradiction of
+ * everything above.
+ *
+ * Adding two counters is exactly what the rest of this file exists to forbid,
+ * so the exception has to be justified rather than assumed. `arrayBuffers` and
+ * `heapUsed` count DISJOINT regions: external backing stores on one side, the
+ * V8 object heap on the other, with no byte in both. They are read as deltas
+ * across the same settled window, in the same process, in the same units. Under
+ * those conditions the sum is a measurement of one thing, not a ranking built
+ * out of two.
+ *
+ * The pairs this package refuses remain refused. A serialized size and a live
+ * figure answer different questions, and a wasm reserved bound is not a
+ * measurement at all, so neither can be added to anything.
+ */
+export const SUMMABLE: readonly Counter[] = ["array-buffers", "heap-used"];
 
 /**
  * Two independent properties, which an earlier version collapsed into one flag
@@ -45,10 +77,20 @@ export type Counter =
  * figure at all, since it counts what a write to disk would occupy.
  */
 export const measuresLiveBytes = (counter: Counter): boolean =>
-  counter === "array-buffers" || counter === "heap-used" || counter === "own-counter";
+  counter === "array-buffers" ||
+  counter === "heap-used" ||
+  counter === "heap-and-buffers" ||
+  counter === "own-counter";
 
-/** Precise enough that a small difference between two figures is real. */
-export const isExact = (counter: Counter): boolean => counter === "array-buffers";
+/**
+ * Precise enough that a small difference between two figures is real.
+ *
+ * `heap-and-buffers` is not, and inherits that from its weaker half: the
+ * typed-array side of the sum is integer-exact, the heap side is not, and a sum
+ * is only as resolvable as its coarsest term.
+ */
+export const isExact = (counter: Counter): boolean =>
+  counter === "array-buffers";
 
 /** How to describe a counter in a report header, in one clause. */
 export const counterDescription = (counter: Counter): string => {
@@ -57,6 +99,11 @@ export const counterDescription = (counter: Counter): string => {
       return "live bytes, integer-exact";
     case "heap-used":
       return "live bytes, accurate to a fraction of a percent but not to the byte";
+    case "heap-and-buffers":
+      return (
+        "live bytes across both the V8 heap and external backing stores, summed because the " +
+        "two counters cover disjoint regions and the set occupies both"
+      );
     case "own-counter":
       return "live bytes as the library's own allocator reports them, quantized to capacity steps";
     case "reserved-upper-bound":
@@ -150,4 +197,10 @@ export interface SetOps<T> {
   checksum?: (a: T) => number;
 }
 
-export type OpName = "and" | "or" | "andNot" | "xor" | "cardinality" | "checksum";
+export type OpName =
+  | "and"
+  | "or"
+  | "andNot"
+  | "xor"
+  | "cardinality"
+  | "checksum";

@@ -27,7 +27,7 @@ export {
   wasmReservedBytes,
 } from "./memory.js";
 export type { MeasureResult } from "./memory.js";
-export { counterDescription, isExact, measuresLiveBytes } from "./types.js";
+export { counterDescription, isExact, measuresLiveBytes, SUMMABLE } from "./types.js";
 export type { Counter, MemoryReading, OpName, SetOps, StorageClass, Subject } from "./types.js";
 export {
   assertComparable,

@@ -68,6 +68,8 @@ const counterFor = (storage: StorageClass): Counter => {
       return "array-buffers";
     case "js-heap":
       return "heap-used";
+    case "mixed":
+      return "heap-and-buffers";
     case "native":
       return "own-counter";
     case "wasm":
@@ -77,7 +79,9 @@ const counterFor = (storage: StorageClass): Counter => {
 
 const readCounter = (counter: Counter): number => {
   const usage = process.memoryUsage();
-  return counter === "array-buffers" ? usage.arrayBuffers : usage.heapUsed;
+  if (counter === "array-buffers") return usage.arrayBuffers;
+  if (counter === "heap-and-buffers") return usage.heapUsed + usage.arrayBuffers;
+  return usage.heapUsed;
 };
 
 /**
@@ -296,6 +300,11 @@ export async function measureBuild<T>(
 
   const settledBefore = settleGc ? await settle() : false;
   const before = readCounter(counter);
+  // The split is captured alongside the total for the mixed class, because
+  // "2.4 MB" and "2.4 MB, of which 430 KB is per-container bookkeeping V8 keeps
+  // on the heap" are different findings, and only the second one tells a reader
+  // which of the two ends of the workload space they are looking at.
+  const buffersBefore = process.memoryUsage().arrayBuffers;
   const set = subject.build(values);
   if (subject.optimize !== undefined) subject.optimize(set);
   // Settle again: growing a typed-array backend reallocates, and the orphaned
@@ -308,6 +317,25 @@ export async function measureBuild<T>(
   // unsettled reading is unusable rather than merely conservative.
   const settledAfter = settleGc ? await settle() : false;
   const after = readCounter(counter);
+  const buffersAfter = process.memoryUsage().arrayBuffers;
+
+  const notes: string[] = [];
+  if (counter === "heap-and-buffers") {
+    const buffers = buffersAfter - buffersBefore;
+    const heap = after - before - buffers;
+    notes.push(
+      `${buffers.toLocaleString("en-US")} bytes in typed arrays and ` +
+        `${heap.toLocaleString("en-US")} on the V8 heap, summed because the two counters cover ` +
+        `disjoint regions; the heap half is not byte-exact, so the total is not either`,
+    );
+  }
+  if (!(settledBefore && settledAfter)) {
+    notes.push(
+      "the collector was not settled, so this counts whatever garbage was pending and " +
+        "misses whatever a collection inside the window freed; the error has no sign and " +
+        "the number must not be compared to anything",
+    );
+  }
 
   return {
     set,
@@ -315,12 +343,7 @@ export async function measureBuild<T>(
       bytes: after - before,
       counter,
       settled: settledBefore && settledAfter,
-      caveat:
-        settledBefore && settledAfter
-          ? undefined
-          : "the collector was not settled, so this counts whatever garbage was pending and " +
-            "misses whatever a collection inside the window freed; the error has no sign and " +
-            "the number must not be compared to anything",
+      caveat: notes.length > 0 ? notes.join("; ") : undefined,
     },
   };
 }

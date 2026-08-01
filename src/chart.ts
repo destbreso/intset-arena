@@ -148,8 +148,26 @@ export function renderMemoryChart(
   }
 
   // Panels in the report's order: live-bytes counters first.
-  const order: Counter[] = ["array-buffers", "heap-used", "own-counter", "reserved-upper-bound", "serialized-size"];
-  const panels = order
+  //
+  // Anything not named here still gets a panel, appended in the order it was
+  // met. A fixed list on its own was a bug waiting for the next counter: it
+  // would have silently DROPPED those subjects from the picture, and a missing
+  // line reads as "not measured", which is indistinguishable from "measured at
+  // zero" and is the one thing a chart of memory must never be ambiguous about.
+  const order: Counter[] = [
+    "array-buffers",
+    "heap-and-buffers",
+    "heap-used",
+    "own-counter",
+    "reserved-upper-bound",
+    "serialized-size",
+  ];
+  const seen = [...new Set(series.map((entry) => entry.counter))];
+  const ranked = [
+    ...order.filter((counter) => seen.includes(counter)),
+    ...seen.filter((counter) => !order.includes(counter)),
+  ];
+  const panels = ranked
     .map((counter) => ({ counter, series: series.filter((entry) => entry.counter === counter) }))
     .filter((panel) => panel.series.length > 0);
 

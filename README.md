@@ -56,6 +56,7 @@ The counters are not interchangeable, and two independent properties decide what
 |---|---|---|---|
 | `array-buffers` | typed array | yes | yes, to the byte |
 | `heap-used` | JS heap | yes | to a fraction of a percent |
+| `heap-and-buffers` | mixed | yes | no better than its coarser half |
 | `own-counter` | native addon | yes | quantized to capacity steps |
 | `serialized-size` | wasm | no, a different quantity | reproducible |
 | `reserved-upper-bound` | wasm | no, reserved pages | drifts |
@@ -65,6 +66,10 @@ Those two questions came apart the hard way. A single `isExact` flag was doing b
 Counters are process-wide, so **exactness is a property of an isolated process, not of the counter.** The same dense bitset that reads integer-exact in a quiet process reads 169 bytes over inside a test runner, with the runner idle. Each measurement here therefore gets its own forked child: one subject, one workload, one reading. A tolerance would paper over that, and a tolerance wide enough to absorb a noisy runner is also wide enough to absorb the uncollected-orphan bug the protocol exists to catch.
 
 There is no live-bytes instrument for wasm linear memory at all. roaring-wasm reserves its pool at module init and does not grow it, so the delta reads 0 for a bitmap that serializes to 131 KB, which prints as "free" and is worse than admitting the instrument does not exist. Those rows report serialized size, in their own group, labeled as the lower bound it is.
+
+`heap-and-buffers` is the one sum this package permits, and the exception needs justifying rather than assuming, since refusing to add counters is most of what the rest of this page is about. A pure-JavaScript container model keeps its payload in typed arrays and its per-container bookkeeping in ordinary objects, so neither counter alone sees the set. Those two count **disjoint** regions, read as deltas across the same settled window in the same process, which is what makes the total a measurement of one thing rather than a ranking assembled from two. It is still not exact, because a sum is only as resolvable as its coarser term.
+
+Filing such a subject under one counter anyway does not give a rough number, it gives a confident wrong one. Ten thousand values spread over a billion land in ten thousand blocks of one or two members each; V8 keeps a small typed array's 216-byte wrapper on the heap and allocates no external backing store worth counting, so `arrayBuffers` reports **zero** for a set that costs 2.25 MB. A panel printing that would hand the crown to whichever subject allocates where its assigned counter cannot look.
 
 ## What the shapes do to the answer
 
@@ -162,6 +167,24 @@ Timings are medians over interleaved rounds, never one loop per variant. Run all
 The sorted `Uint32Array` is written out rather than borrowed, because the baseline should be honest about what the alternative to a library costs: roughly twenty lines and no dependency.
 
 `bitfield-db` is deliberately absent, and the reason is worth recording, because its first line is `var ARRAY = 0, BITFIELD = 1, RUN = 2` and it is the only pure-JavaScript implementation of the three-container model on npm. It is a callback-based index over random-access persistent storage: it needs a backing store to construct, and it implements no set algebra. Measuring it against in-memory sets would be comparing two different things and calling the difference a result.
+
+### Adding a subject the arena has never heard of
+
+That list is the field as it stood, not a claim that the field is closed. A benchmark whose subject list only its author can extend is a leaderboard, not an instrument. Point a spec at any specifier Node can import and it is measured under the same protocol: its own process, the counter matched to where its bytes live, the insertion path declared rather than chosen.
+
+```ts
+import { DEFAULT_PANEL, run, renderReport, uniform } from "intset-arena";
+
+const reports = await run({
+  workloads: [uniform(1_000_000, 100_000_000)],
+  panel: [...DEFAULT_PANEL, { id: "mine", module: "my-package/arena", insertion: "bulk" }],
+});
+console.log(renderReport(reports));
+```
+
+The module exports `createSubject(spec)` returning a `Subject`, or a subject directly under a name given as `exportName`. Declare `storage` honestly: it decides which counter is read, and the flattering choice is how a subject gets credited with bytes nobody can see.
+
+This is also the only honest way for me to weigh my own libraries in here. A harness that ships its author's package in the default panel has quietly become an advertisement, so the door is the same width for everyone and my packages walk through it from outside like anyone else's.
 
 ## The workloads
 
