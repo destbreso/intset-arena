@@ -39,6 +39,27 @@ const missing = (name: string, error: unknown): AdapterResult => ({
   reason: error instanceof Error ? error.message : String(error),
 });
 
+/**
+ * Reach a CommonJS package's exports from ESM without depending on how Node
+ * happened to see them.
+ *
+ * `await import()` of a CJS module gives named exports only when Node's static
+ * lexer can find them, and it cannot when the package assigns them dynamically,
+ * as `roaring` does. Everything else lands on `default`.
+ *
+ * This is not theoretical and it does not show up in development. Under a
+ * TypeScript loader the named exports are hoisted and every adapter works;
+ * built and run as plain ESM the same code threw "RoaringBitmap32 is not a
+ * constructor", so the flagship subject was absent from the panel in the only
+ * artifact anyone would install. Named exports still win where they exist.
+ */
+const interop = (module: unknown): Record<string, unknown> => {
+  const named = module as Record<string, unknown>;
+  const fallback = named.default;
+  if (typeof fallback !== "object" || fallback === null) return named;
+  return { ...(fallback as Record<string, unknown>), ...named };
+};
+
 /** Split a sorted member list into [start, endExclusive) runs. */
 export function toRanges(values: Uint32Array): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
@@ -60,7 +81,7 @@ export function toRanges(values: Uint32Array): Array<[number, number]> {
 /** CRoaring through a native addon. Its bytes are invisible to every V8 counter. */
 export async function roaringNative(options: AdapterOptions = {}): Promise<AdapterResult> {
   try {
-    const module = await import("roaring");
+    const module = interop(await import("roaring"));
     const { RoaringBitmap32, getRoaringUsedMemory } = module as unknown as {
       RoaringBitmap32: new () => RoaringLike;
       getRoaringUsedMemory: () => number;
@@ -144,7 +165,7 @@ const roaringOps = (statics: RoaringStatics): SetOps<RoaringLike> => ({
  */
 export async function roaringWasm(options: AdapterOptions = {}): Promise<AdapterResult> {
   try {
-    const module = await import("roaring-wasm");
+    const module = interop(await import("roaring-wasm"));
     const { RoaringBitmap32, roaringLibraryInitialize } = module as unknown as {
       RoaringBitmap32: new () => RoaringLike;
       roaringLibraryInitialize: () => Promise<unknown>;
@@ -208,7 +229,7 @@ const wordsOps: SetOps<WordsLike> = {
 /** A dense bitset over a `Uint32Array`. Exact under the arrayBuffers counter. */
 export async function typedFastBitSet(): Promise<AdapterResult> {
   try {
-    const module = await import("typedfastbitset");
+    const module = interop(await import("typedfastbitset"));
     const { TypedFastBitSet } = module as unknown as { TypedFastBitSet: new () => WordsLike };
     return {
       available: true,
@@ -237,7 +258,7 @@ export async function typedFastBitSet(): Promise<AdapterResult> {
  */
 export async function sparseTypedFastBitSet(): Promise<AdapterResult> {
   try {
-    const module = await import("typedfastbitset");
+    const module = interop(await import("typedfastbitset"));
     const { SparseTypedFastBitSet } = module as unknown as { SparseTypedFastBitSet: new () => WordsLike };
     return {
       available: true,
@@ -267,7 +288,7 @@ export async function sparseTypedFastBitSet(): Promise<AdapterResult> {
  */
 export async function bitsetPackage(): Promise<AdapterResult> {
   try {
-    const module = (await import("bitset")) as Record<string, unknown>;
+    const module = interop(await import("bitset"));
     const Ctor = (module.BitSet ?? module.default) as new () => {
       set: (index: number, value: number) => unknown;
       get: (index: number) => number;
