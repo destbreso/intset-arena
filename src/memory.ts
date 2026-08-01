@@ -182,6 +182,53 @@ export interface MeasureResult<T> {
 }
 
 /**
+ * Build the set once and throw it away, before the build that counts.
+ *
+ * `heapUsed` cannot tell a set apart from the machinery that builds it. The
+ * first call through a build path compiles the code, installs its inline caches
+ * and creates its hidden classes, all of which land on the heap and survive a
+ * collection, and all of which the counter then attributes to the subject.
+ *
+ * Measured, and it is not a rounding error: the same million-value set read
+ * 94,536 bytes on the first build in a process and 1,992 on the second. The
+ * arena reported 91,736 for that cell, so the figure was about ninety-five
+ * percent instrument. For a subject holding megabytes it hides under one
+ * percent, which is exactly why it survived: it only becomes visible on the
+ * subjects that are doing well.
+ *
+ * A cheap warm-up is not a substitute. A thousand-value sample through the same
+ * path recovered only 40% of it, because a small input never reaches the code
+ * that converts a container to its dense form.
+ *
+ * Only the heap-based counters need this. Compiled code is not an ArrayBuffer,
+ * so `array-buffers` never saw the artifact and its readings stay untouched,
+ * integer-exact as they were.
+ */
+async function warmUp<T>(subject: Subject<T>, values: Uint32Array): Promise<void> {
+  const set = subject.build(values);
+  if (subject.optimize !== undefined) subject.optimize(set);
+  // Consume the result so no part of the build can be treated as dead.
+  if (subject.size(set) === Number.MIN_SAFE_INTEGER) throw new Error("unreachable");
+  await Promise.resolve();
+}
+
+/**
+ * What the counter does across a window in which nothing at all was allocated.
+ *
+ * The same move the throughput axis makes with its harness floor arm: measure
+ * the instrument's own contribution rather than assume it away. Whatever comes
+ * back here is the resolution limit of the reading taken immediately after it,
+ * under the conditions of this exact process, and a figure near it is the
+ * instrument rather than the subject.
+ */
+async function nullWindow(counter: Counter, settleGc: boolean): Promise<number> {
+  if (settleGc) await settle();
+  const first = readCounter(counter);
+  if (settleGc) await settle();
+  return Math.abs(readCounter(counter) - first);
+}
+
+/**
  * Measure one subject holding one set.
  *
  * `build` is called in a callee frame deliberately. Inlining it here would leave
@@ -192,7 +239,7 @@ export interface MeasureResult<T> {
 export async function measureBuild<T>(
   subject: Subject<T>,
   values: Uint32Array,
-  options: { settleGc?: boolean } = {},
+  options: { settleGc?: boolean; warmUp?: boolean } = {},
 ): Promise<MeasureResult<T>> {
   // Settling is the default and the only honest mode. It is switchable because
   // the harness documents the failure mode by reproducing it, and a reading
@@ -298,6 +345,20 @@ export async function measureBuild<T>(
     };
   }
 
+  // The heap counter cannot tell a set apart from the code that builds it, so
+  // the build runs once and is discarded first. See `warmUp` for the numbers.
+  //
+  // Switchable for the same reason `settleGc` is: this harness demonstrates its
+  // failure modes by reproducing them, and a reading taken without the warm-up
+  // says so wherever it surfaces.
+  const heapBased = counter === "heap-used" || counter === "heap-and-buffers";
+  const warmed = heapBased && (options.warmUp ?? true);
+  let drift = 0;
+  if (warmed) {
+    await warmUp(subject, values);
+    drift = await nullWindow(counter, settleGc);
+  }
+
   const settledBefore = settleGc ? await settle() : false;
   const before = readCounter(counter);
   // The split is captured alongside the total for the mixed class, because
@@ -320,6 +381,29 @@ export async function measureBuild<T>(
   const buffersAfter = process.memoryUsage().arrayBuffers;
 
   const notes: string[] = [];
+  const bytes = after - before;
+  if (heapBased && !warmed) {
+    notes.push(
+      "NOT WARMED: the build path ran for the first time inside this window, so the figure " +
+        "includes the compiled code, inline caches and hidden classes V8 created to run it, " +
+        "which are on the heap and survive a collection; measured at 94,536 bytes against " +
+        "1,992 for the same set built a second time",
+    );
+  }
+  if (warmed) {
+    notes.push(
+      `built once and discarded before this reading, so it is the set and not the ` +
+        `first-call compilation of the code that builds it`,
+    );
+    // Stated whenever the figure is within a small multiple of the instrument's
+    // own drift, which is the only regime where the two are confusable.
+    if (drift > 0 && Math.abs(bytes) < drift * 4) {
+      notes.push(
+        `NOT RESOLVABLE: this counter drifted ${drift.toLocaleString("en-US")} bytes across a ` +
+          `window in which nothing was allocated, so a figure this size is the instrument`,
+      );
+    }
+  }
   if (counter === "heap-and-buffers") {
     const buffers = buffersAfter - buffersBefore;
     const heap = after - before - buffers;
@@ -340,7 +424,7 @@ export async function measureBuild<T>(
   return {
     set,
     reading: {
-      bytes: after - before,
+      bytes,
       counter,
       settled: settledBefore && settledAfter,
       caveat: notes.length > 0 ? notes.join("; ") : undefined,

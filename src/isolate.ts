@@ -39,6 +39,12 @@ export interface IsolatedRequest {
    */
   skipSettle?: boolean;
   /**
+   * Take the reading without building once and discarding first. Only for
+   * demonstrating what that costs: the reading is then dominated by the
+   * compilation of the build path rather than by the set.
+   */
+  skipWarmUp?: boolean;
+  /**
    * Passed to the child as `--max-old-space-size`, so an OOM is a cell rather
    * than a crashed run.
    *

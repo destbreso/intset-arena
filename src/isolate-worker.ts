@@ -32,7 +32,10 @@ process.on("message", (raw) => {
 
       const values = Uint32Array.from(request.values);
       const started = process.hrtime.bigint();
-      const { reading, set } = await measureBuild(subject, values, { settleGc: request.skipSettle !== true });
+      const { reading, set } = await measureBuild(subject, values, {
+        settleGc: request.skipSettle !== true,
+        warmUp: request.skipWarmUp !== true,
+      });
       const ms = Number(process.hrtime.bigint() - started) / 1e6;
       const size = subject.size(set);
 
