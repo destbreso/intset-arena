@@ -70,41 +70,44 @@ There is no live-bytes instrument for wasm linear memory at all. roaring-wasm re
 
 The axis that decides everything is not sparsity, it is **members per container**: how many fall inside one aligned 65,536-wide block. Two workloads with the same member count over the same universe land on opposite sides of both representation thresholds, which is why "sparse" specifies nothing.
 
-Measured on an Apple M4, Node 22.14, roaring 2.7.0, roaring-wasm 1.1.0, typedfastbitset 0.8.0, bitset 5.2.3. Bytes held, each from the counter named above.
+Measured on an Apple M4, Node 22.14, roaring 2.7.0, roaring-wasm 1.1.0, typedfastbitset 0.8.0, bitset 5.2.3. Excerpted from the tool's own output, which means grouped by counter and ranked only inside a group. The three roaring insertion variants read identically on both of these shapes and collapse to one row.
 
 **1,000 members over a universe of a billion**, about one per container:
 
 | subject | bytes | counter |
 |---|---|---|
 | sorted `Uint32Array` | 4,000 | array-buffers |
-| `Set` | 31,216 | heap-used |
-| roaring | 43,360 | own-counter |
 | SparseTypedFastBitSet | 128,209,704 | array-buffers |
 | typedfastbitset | 189,646,168 | array-buffers |
+| `Set` | 31,216 | heap-used |
 | bitset | 343,721,048 | heap-used |
+| roaring | 43,360 | own-counter, payload alone 2,000 |
+| roaring-wasm | 9,992 | serialized-size, a different quantity |
 
 **500,010 members over a universe of a million**, half of everything:
 
 | subject | bytes | counter | vs information floor |
 |---|---|---|---|
-| roaring | 131,824 | own-counter | 1.05x |
 | SparseTypedFastBitSet | 139,256 | array-buffers | 1.11x |
 | typedfastbitset | 163,832 | array-buffers | 1.31x |
-| bitset | 378,752 | heap-used | 3.03x |
 | sorted `Uint32Array` | 2,000,040 | array-buffers | 16.00x |
+| bitset | 378,752 | heap-used | 3.03x |
 | `Set` | 10,496,496 | heap-used | 83.97x |
+| roaring | 131,824 | own-counter | 1.05x |
 
-Both tables are excerpts of the full nine-subject panel: the three roaring insertion variants read identically on these two shapes and collapse to one row, and roaring-wasm is left out because its figure comes from a different counter and belongs in its own group.
-
-The same subjects, and everything about the answer changes. The best and worst are 86,000x apart on the first shape and 80x apart on the second, and the winner is a different representation.
+The same subjects, and everything about the answer changes: five orders of magnitude of spread on the first shape, less than two on the second, and a different representation in front.
 
 ## When not to use a compressed bitmap
 
 Both ends are real and the arena is built to show them.
 
-**Below about 23 members per container, a sorted `Uint32Array` wins.** It costs four bytes per member with no bookkeeping at all, and on the thinly-spread workload above it is 10.8x smaller than roaring and 3.8 microseconds against roaring's 77 on intersection. The crossover is measured, not asserted: sweeping the ratio with the container count fixed, roaring's allocator delta crosses below 4n between 22 and 24 members per container. A least-squares fit of the per-container overhead said 21.6 and was wrong, because the allocator moves in capacity steps, so the cost is a staircase and not a line.
+**Below about 23 members per container, a sorted `Uint32Array` wins.** At one member per container the array holds 1,000 members in 4,000 bytes. Roaring's own containers hold the same members in 2,000, and yet holding the bitmap costs the process 43,360, because at that shape the bookkeeping around the members dwarfs the members: 998 containers, each with a descriptive header, an offset and its own allocation. Even its portable serialization, which is the closest thing to a like-for-like figure, is 9,992.
 
-The same workload flips on union, though, which is worth knowing before generalizing: the sorted array's merge allocates the entire union, so it takes 333 microseconds where roaring-wasm takes 22.
+Read those three numbers carefully, because they come from different counters and that is the point rather than a caveat. 4,000 is exact and is what the buffer requested. 43,360 is what a native allocator handed out, which includes slack the typed array also pays and no V8 counter can see. Comparing them is fair only in the sense that a factor of ten survives any accounting boundary you pick; a factor of two would not, and the arena will not print one.
+
+The crossover is measured rather than asserted: sweeping members per container with the container count fixed, roaring's allocator delta crosses below the array's 4n between 22 and 24. A least-squares fit of the per-container overhead said 21.6 and was wrong, because the allocator moves in capacity steps, so the cost is a staircase and not a line.
+
+Speed at that shape agrees and is measured on one clock for everyone: intersection takes 3.8 microseconds for the array against roaring's 77. Union does not agree, which is worth knowing before generalizing: the array's merge allocates the entire result, so it takes 333 microseconds where roaring-wasm takes 22.
 
 **At high density over a bounded universe the compression stops buying anything.** At 50% of a million, roaring, SparseTypedFastBitSet and typedfastbitset sit between 1.05x and 1.31x of the information floor. They have converged on storing one bit per value, and roaring is a bitmap container with extra bookkeeping. Pick on simplicity, not on bytes.
 
