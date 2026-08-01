@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+Two measurement errors and one closed door, all three found by pointing the arena at a subject it had never seen.
+
+- **`mixed` storage and the `heap-and-buffers` counter.** A pure-JavaScript container model keeps its payload in typed arrays and its per-container bookkeeping in ordinary objects, so no single counter sees the set. Filed under one anyway it does not read approximately: ten thousand values spread over a billion land in ten thousand blocks of one or two members, V8 keeps a small typed array's 216-byte wrapper on the heap and allocates no backing store worth counting, and `arrayBuffers` reports **zero** for a set costing 2.25 MB. This is the one sum the package permits and it is argued rather than assumed: the two counters cover disjoint regions and are read as deltas across the same settled window. It is not exact and says so.
+- **Heap readings no longer charge a subject for the code that builds it.** The first call through a build path compiles it and installs its inline caches, all of which land on the heap and survive a collection. The same million-value set read 94,536 bytes on the first build in a process and 1,992 on the second, and the arena had been printing 91,736 for that cell. The cost is **fixed**, which is why it hid: 2.46x the true figure for the smallest set and 1.01x for the largest, so it slandered whichever subject was holding the least, which in an arena for compressed sets is the subject that is winning. Heap-based readings now build once and throw that away first. `array-buffers` is untouched, since compiled code is not an ArrayBuffer.
+- **The counter's own drift is measured rather than assumed**, in the same process, immediately before the reading. A figure inside a small multiple of it is reported as not resolvable instead of being printed to the byte.
+- **The throughput tables now say what they are not.** Arms are interleaved within a race and not across races, so two operations timed one after another are not comparable. Believing otherwise cost an afternoon: a subject read 115 us for intersection and 423 for union in adjacent tables, which looks like a defect in the union path, and interleaved properly its four operations all landed between 358 and 390.
+- **Subjects the arena has never heard of can enter it.** A panel spec can name any module Node can import, measured under the same protocol. The built-in panel is the field as it stood, not a claim that the field is closed, and a benchmark only its author can add subjects to is a leaderboard. It is also the only honest way for me to weigh my own libraries here: a harness that ships its author's package in the default panel has become an advertisement, so mine walk in from outside like anyone else's.
+
 ## 0.1.0
 
 First release.
