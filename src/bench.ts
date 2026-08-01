@@ -40,10 +40,15 @@ export interface OpTiming {
   maxNsPerOp: number;
   rounds: number;
   /**
-   * Set when the timing is too fast to be real for the amount of data the call
-   * must touch. Not a hard error, because a genuinely clever implementation can
-   * beat a naive bound, but a cell that is flagged has to be explained before it
-   * is believed.
+   * The harness's own per-call cost, measured in these same rounds. Printed so
+   * a reader can see how much headroom a fast row had, rather than taking the
+   * guard's word for it.
+   */
+  floorNsPerOp: number;
+  /**
+   * Set when the call finished inside the harness floor, which means it did not
+   * happen. Reported rather than thrown: a flagged row is a claim about the
+   * measurement, and the reader gets both the row and the reason.
    */
   suspectedElimination?: string;
 }
@@ -59,74 +64,106 @@ const median = (values: number[]): number => {
 };
 
 /**
- * The floor a real call cannot go below: an operation over two sets has to read
- * their representations, and reading N bytes takes time no matter how good the
- * code is.
+ * How far above the floor a call has to land before the arena believes it
+ * happened.
  *
- * An earlier version hardcoded 64 GB/s here, which was a number I made up. It
- * is also the wrong KIND of number, because the bound has to hold on whatever
- * machine the arena runs on, and a laptop and a server are not within a factor
- * of each other. So it is calibrated instead: the same process measures how fast
- * it can actually sum a large typed array, which is a pure sequential read with
- * no allocation, and that becomes the ceiling.
+ * This is a chosen number, not a derived one, and the distinction matters
+ * enough to spend a paragraph on because I tried three times to derive it and
+ * each attempt produced something worse than an honest choice.
  *
- * The calibration is deliberately generous. A real set operation also allocates
- * a result, chases container pointers and branches, so it cannot reach a flat
- * scan's rate. Anything measured ABOVE the flat scan is therefore not merely
- * fast, it is reporting work that did not happen.
+ * Deriving it from the floor's round-to-round spread fails on quantization: at
+ * fifty iterations a clock tick is 0.83 ns per call here, so consecutive floor
+ * rounds land on the same value, the measured spread collapses to zero, and the
+ * rule flags only an exact tie. Fixing the quantization by timing longer rounds
+ * makes it worse rather than better, because a no-op that returns its argument
+ * really does cost a few nanoseconds more than one returning a constant, so a
+ * sharper instrument stops calling them the same thing and the guard goes
+ * permanently quiet.
+ *
+ * So: chosen, but placed against measured edges rather than by taste. The
+ * slowest fake call I could write lands at 1.4x the floor. The FASTEST real one
+ * is a run container intersecting a run container, which is a couple of
+ * comparisons and an allocation, and that lands at 6.4x; the rest of the panel
+ * runs from 140x to past 500x. The line goes at the geometric midpoint of that
+ * gap, equidistant in log space from both edges, which leaves a factor of about
+ * 2.1 of headroom on each side.
+ *
+ * A first attempt put it at 10x on the strength of the 140x figure alone, and
+ * flagged the run-container intersection: reading only one edge of a gap is how
+ * you end up drawing the line outside it. The report prints the ratio for every
+ * row, so a reader can move the line and still see the number it was drawn
+ * against.
  */
-let calibratedBytesPerSecond: number | null = null;
+export const ELIMINATION_MARGIN = 3;
 
-export function calibrateScanRate(): number {
-  if (calibratedBytesPerSecond !== null) return calibratedBytesPerSecond;
-  const words = new Float64Array(1 << 20); // 8 MB, past L2 on any current core
-  for (let i = 0; i < words.length; i++) words[i] = i;
-
-  const scan = (): number => {
-    let total = 0;
-    for (let i = 0; i < words.length; i++) total += words[i]!;
-    return total;
-  };
-
-  for (let warm = 0; warm < 3; warm++) sink += scan();
-
-  const samples: number[] = [];
-  for (let round = 0; round < 5; round++) {
-    const started = process.hrtime.bigint();
-    sink += scan();
-    samples.push(Number(process.hrtime.bigint() - started));
-  }
-  const bestNs = Math.min(...samples);
-  calibratedBytesPerSecond = (words.byteLength / bestNs) * 1e9;
-  return calibratedBytesPerSecond;
-}
-
-/** Override the calibration, for a test that needs a known ceiling. */
-export function setScanRate(bytesPerSecond: number | null): void {
-  calibratedBytesPerSecond = bytesPerSecond;
-}
-
-function eliminationCheck(nsPerOp: number, bytesTouched: number): string | undefined {
-  if (bytesTouched <= 0) return undefined;
-  const ceiling = calibrateScanRate();
-  const impliedBytesPerSecond = bytesTouched / (nsPerOp / 1e9);
-  if (impliedBytesPerSecond > ceiling) {
-    return (
-      `implies ${(impliedBytesPerSecond / 1e9).toFixed(1)} GB/s over ${bytesTouched} bytes, ` +
-      `past this machine's measured sequential read rate of ` +
-      `${(ceiling / 1e9).toFixed(1)} GB/s: the call was probably eliminated`
-    );
-  }
-  return undefined;
-}
-
+/**
+ * How the arena decides a call did not happen, after three wrong answers.
+ *
+ * The instinct is a bandwidth bound: an operation over two sets has to move
+ * their representations through memory, so anything faster than memory allows
+ * is reporting work it did not do. Every version of that was wrong, and each
+ * one fired on true results instead of fake ones.
+ *
+ *   1. A hardcoded 64 GB/s. A number I made up, and the wrong kind of number
+ *      besides, since the bound has to hold on whatever machine this runs on.
+ *   2. Calibrated, but from a `Float64Array` sum: a dependent add chain over one
+ *      input, which is not the primitive being bounded. The cheapest dense set
+ *      operation reads two word arrays and writes a third, and here that runs at
+ *      17.3 GB/s against the sum loop's 13.8, so the ceiling sat a quarter below
+ *      the operation it was supposed to permit.
+ *   3. Calibrated from the right loop, at 8 MB per operand: DRAM scale. Applied
+ *      to roaring holding 128 KB, which is cache-resident, so the true rate is
+ *      several times higher. It flagged a real 10 microsecond intersection.
+ *
+ * The third failure is the one that settles it. The bound needs bytes touched,
+ * and a compressed representation does not touch its own bytes: roaring compares
+ * container keys and skips whole containers it can prove cannot contribute.
+ * Skipping work is the entire point of the format. So no byte count derived from
+ * what a subject HOLDS is a lower bound on what it READS, and a threshold built
+ * from one either misses eliminations or slanders the results this arena exists
+ * to report.
+ *
+ * What is actually true of an eliminated call is simpler and needs no model of
+ * the subject at all: it costs what no call costs. So the arena times its own
+ * per-call machinery as an extra arm, interleaved into the same rounds under the
+ * same conditions, and flags any arm that finishes inside that floor. The
+ * machinery has to run either way, so nothing that does real work can land
+ * under it.
+ *
+ * What this cannot do, stated plainly because the limit is real: it cannot
+ * certify that a fast call did all the work you imagined. A compressed
+ * representation legitimately does less, and telling "did less" apart from "did
+ * nothing" is exactly what the floor answers and the bandwidth bound could not.
+ */
 interface Arm<T> {
   subject: Subject<T>;
   left: T;
   right: T;
-  /** Bytes the operation has to read, used only for the elimination check. */
-  bytesTouched: number;
 }
+
+/**
+ * A stand-in subject whose operations return immediately. Timed beside the real
+ * arms so the floor is measured on the same machine, in the same rounds, at the
+ * same iteration count, rather than assumed.
+ */
+const floorSubject = (): Subject<number> => {
+  const trivial = (): number => 1;
+  return {
+    name: "(harness floor)",
+    storage: "js-heap",
+    build: () => 1,
+    has: () => true,
+    size: trivial,
+    ops: {
+      and: trivial,
+      or: trivial,
+      andNot: trivial,
+      xor: trivial,
+      cardinality: trivial,
+      checksum: trivial,
+    },
+  };
+};
 
 /**
  * Time one operation across several subjects, alternating them inside each round.
@@ -141,6 +178,11 @@ export function raceOp<T>(op: OpName, arms: Array<Arm<T>>, options: BenchOptions
 
   const callable = arms.filter((arm) => arm.subject.ops?.[op] !== undefined);
   if (callable.length === 0) return [];
+
+  // The floor rides along as an ordinary arm so it pays the same warm-up, the
+  // same rounds and the same scheduler luck as everything it is compared to.
+  const floor = { subject: floorSubject() as unknown as Subject<T>, left: 1 as never, right: 1 as never };
+  const timed: Array<Arm<T>> = [...callable, floor];
 
   const invoke = (arm: Arm<T>): void => {
     const ops = arm.subject.ops!;
@@ -158,20 +200,22 @@ export function raceOp<T>(op: OpName, arms: Array<Arm<T>>, options: BenchOptions
   };
 
   for (let w = 0; w < warmup; w++) {
-    for (const arm of callable) {
+    for (const arm of timed) {
       for (let i = 0; i < iterations; i++) invoke(arm);
     }
   }
 
-  const perArm = new Map<Arm<T>, number[]>(callable.map((arm) => [arm, []]));
+  const perArm = new Map<Arm<T>, number[]>(timed.map((arm) => [arm, []]));
   for (let round = 0; round < rounds; round++) {
-    for (const arm of callable) {
+    for (const arm of timed) {
       const started = process.hrtime.bigint();
       for (let i = 0; i < iterations; i++) invoke(arm);
       const ns = Number(process.hrtime.bigint() - started) / iterations;
       perArm.get(arm)!.push(ns);
     }
   }
+
+  const floorMedian = median(perArm.get(floor)!);
 
   return callable.map((arm) => {
     const samples = perArm.get(arm)!;
@@ -183,7 +227,14 @@ export function raceOp<T>(op: OpName, arms: Array<Arm<T>>, options: BenchOptions
       minNsPerOp: Math.min(...samples),
       maxNsPerOp: Math.max(...samples),
       rounds,
-      suspectedElimination: eliminationCheck(nsPerOp, arm.bytesTouched),
+      floorNsPerOp: floorMedian,
+      suspectedElimination:
+        nsPerOp < floorMedian * ELIMINATION_MARGIN
+          ? `${nsPerOp.toFixed(1)} ns per call is ${(nsPerOp / floorMedian).toFixed(1)}x the ` +
+            `${floorMedian.toFixed(1)} ns this harness costs to call nothing at all, measured in ` +
+            `these same rounds, and under the ${ELIMINATION_MARGIN}x line. Treat the call as not ` +
+            `having happened until something explains the gap`
+          : undefined,
     };
   });
 }

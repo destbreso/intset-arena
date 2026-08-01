@@ -1,7 +1,5 @@
-import { fileURLToPath } from "node:url";
-
 import { raceOp } from "./bench.js";
-import { measureIsolated } from "./isolate.js";
+import { measureIsolated, siblingPath } from "./isolate.js";
 import { type PanelSpec } from "./panel-entry.js";
 import { type MemoryCell, type WorkloadReport } from "./report.js";
 import { type OpName, type Subject } from "./types.js";
@@ -23,7 +21,10 @@ import { defaultWorkloads, type Workload } from "./workloads.js";
  * up luckier.
  */
 
-const PANEL_ENTRY = fileURLToPath(new URL("./panel-entry.js", import.meta.url));
+// Resolved the same way the worker is, and for the same reason: hardcoding
+// `.js` here sent every child a path that does not exist when the arena runs
+// from source, and the whole panel came back as nine identical dead cells.
+const PANEL_ENTRY = siblingPath("panel-entry", import.meta.url);
 
 export interface RunOptions {
   workloads?: readonly Workload[];
@@ -78,14 +79,37 @@ async function memoryFor(
     } else if (outcome.status === "timeout") {
       cells.push({ subject: specLabel(spec), outcome: "timeout", detail: `${outcome.ms} ms` });
     } else {
+      const how = outcome.signal ?? `exit ${outcome.code ?? "?"}`;
+      // The child's stderr, when it left any. Without it a failed cell says only
+      // that something went wrong, which is the least useful true statement the
+      // table can make.
+      const said = outcome.stderr?.split("\n").slice(0, 3).join(" ");
       cells.push({
         subject: specLabel(spec),
         outcome: "died",
-        detail: outcome.signal ?? `exit ${outcome.code ?? "?"}`,
+        detail: said === undefined ? how : `${how}: ${said}`,
       });
     }
   }
   return cells;
+}
+
+/**
+ * Build both operands for one arm, through the subject's declared stages.
+ *
+ * `optimize` has to run here and not only in the memory path. It did not, once,
+ * and the effect was a report with a `roaring/bulk+runOptimize` row next to a
+ * `roaring/bulk` row where the two had timed the same unoptimized bitmap: the
+ * label claimed a compaction pass that the timed object never went through.
+ */
+function buildArm(subject: Subject, left: Uint32Array, right: Uint32Array): { left: unknown; right: unknown } {
+  const a = subject.build(left);
+  const b = subject.build(right);
+  if (subject.optimize !== undefined) {
+    subject.optimize(a);
+    subject.optimize(b);
+  }
+  return { left: a, right: b };
 }
 
 async function timingsFor(
@@ -94,11 +118,13 @@ async function timingsFor(
   ops: readonly OpName[],
 ): Promise<WorkloadReport["timings"]> {
   const { createSubject } = await import("./panel-entry.js");
+  // x -> (x + 1) mod U is a bijection, so the second operand has exactly the
+  // same member count as the first and overlaps it heavily.
   const other = Uint32Array.from(workload.values.map((value) => (value + 1) % workload.universe)).sort(
     (a, b) => a - b,
   );
 
-  const arms: Array<{ subject: Subject; left: unknown; right: unknown; bytesTouched: number }> = [];
+  const arms: Array<{ subject: Subject; left: unknown; right: unknown }> = [];
   for (const spec of panel) {
     let subject: Subject;
     try {
@@ -107,13 +133,7 @@ async function timingsFor(
       continue; // absent subjects are already reported in the memory table
     }
     try {
-      arms.push({
-        subject,
-        left: subject.build(workload.values),
-        right: subject.build(other),
-        // A lower bound on what the call must read: two sorted member lists.
-        bytesTouched: workload.values.length * 8,
-      });
+      arms.push({ subject, ...buildArm(subject, workload.values, other) });
     } catch {
       continue;
     }

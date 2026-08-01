@@ -11,7 +11,7 @@ export {
   typedFastBitSet,
 } from "./adapters.js";
 export type { AdapterOptions, AdapterResult, Insertion } from "./adapters.js";
-export { calibrateScanRate, checkAgainstSet, raceOp, readSink, setScanRate } from "./bench.js";
+export { checkAgainstSet, ELIMINATION_MARGIN, raceOp, readSink } from "./bench.js";
 export type { BenchOptions, OpTiming } from "./bench.js";
 export { measureIsolated } from "./isolate.js";
 export type { IsolatedOutcome, IsolatedRequest } from "./isolate.js";

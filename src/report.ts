@@ -148,16 +148,24 @@ export function renderTimings(timings: readonly OpTiming[]): string {
     const sorted = [...rows].sort((a, b) => a.nsPerOp - b.nsPerOp);
     const best = sorted[0]!.nsPerOp;
     out.push("");
-    out.push(`**${op}**, median of ${sorted[0]!.rounds} interleaved rounds`);
+    out.push(
+      `**${op}**, median of ${sorted[0]!.rounds} interleaved rounds, ` +
+        `against a measured harness floor of ${sorted[0]!.floorNsPerOp.toFixed(1)} ns per call`,
+    );
     out.push("");
-    out.push("| subject | us per call | vs best | spread |");
-    out.push("|---|---|---|---|");
+    out.push("| subject | us per call | vs best | spread | vs floor |");
+    out.push("|---|---|---|---|---|");
     for (const row of sorted) {
       const spread = `${(row.minNsPerOp / 1000).toFixed(1)} to ${(row.maxNsPerOp / 1000).toFixed(1)}`;
-      const flag = row.suspectedElimination === undefined ? "" : " **suspect**";
+      // How much headroom the row had over doing nothing at all, so a reader can
+      // judge a fast cell instead of trusting the flag.
+      const headroom =
+        row.suspectedElimination === undefined
+          ? `${(row.nsPerOp / row.floorNsPerOp).toFixed(0)}x`
+          : "**suspect**";
       out.push(
-        `| ${row.subject}${flag} | ${(row.nsPerOp / 1000).toFixed(1)} | ` +
-          `${(row.nsPerOp / best).toFixed(2)}x | ${spread} |`,
+        `| ${row.subject} | ${(row.nsPerOp / 1000).toFixed(1)} | ` +
+          `${(row.nsPerOp / best).toFixed(2)}x | ${spread} | ${headroom} |`,
       );
     }
     for (const row of sorted) {

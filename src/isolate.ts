@@ -61,18 +61,62 @@ export type IsolatedOutcome =
   | { status: "ok"; reading: MemoryReading; size: number; ms: number }
   | { status: "threw"; message: string }
   | { status: "timeout"; ms: number }
-  | { status: "died"; signal: string | null; code: number | null };
+  | {
+      status: "died";
+      signal: string | null;
+      code: number | null;
+      /**
+       * The child's last words. The harness had them all along and threw them
+       * away, so a whole panel once reported nine identical `exit 1` cells for
+       * what was one missing loader flag. A cause the harness knows and does not
+       * print is a cause nobody can act on.
+       */
+      stderr?: string;
+    };
 
 /**
- * Match the worker's extension to this module's own. Built output imports the
- * compiled `.js`; running straight from source under a loader imports the `.ts`
- * beside it. Hardcoding `.js` works only in the first case and fails silently
- * in the second, which is where the tests live.
+ * Match a sibling module's extension to this module's own. Built output imports
+ * the compiled `.js`; running straight from source under a loader imports the
+ * `.ts` beside it. Hardcoding `.js` works only in the first case and fails
+ * silently in the second, which is where the tests live.
  */
-const workerPath = (): string => {
-  const here = import.meta.url;
-  const extension = here.endsWith(".ts") ? ".ts" : ".js";
-  return fileURLToPath(new URL(`./isolate-worker${extension}`, here));
+export const siblingPath = (name: string, from: string = import.meta.url): string => {
+  const extension = from.endsWith(".ts") ? ".ts" : ".js";
+  return fileURLToPath(new URL(`./${name}${extension}`, from));
+};
+
+const workerPath = (): string => siblingPath("isolate-worker");
+
+/**
+ * Flags the child needs in order to load the same sources the parent is running.
+ *
+ * The child is deliberately not a copy of the parent's command line: inheriting
+ * everything would drag in a test runner's instrumentation, and any of that
+ * allocating inside the measurement window is precisely what isolation is for.
+ * But a child running TypeScript sources with no loader cannot start at all, and
+ * that failed as a bare `exit 1` on every cell of the panel at once.
+ *
+ * So exactly the loader flags carry over, and nothing else.
+ */
+const LOADER_FLAGS = new Set(["--import", "--loader", "--require", "--experimental-loader"]);
+
+const inheritedLoaderArgv = (worker: string): string[] => {
+  if (!worker.endsWith(".ts")) return [];
+  const carried: string[] = [];
+  const parent = process.execArgv;
+  for (let i = 0; i < parent.length; i++) {
+    const flag = parent[i]!;
+    if (LOADER_FLAGS.has(flag)) {
+      const value = parent[i + 1];
+      if (value !== undefined) {
+        carried.push(flag, value);
+        i++;
+      }
+    } else if ([...LOADER_FLAGS].some((known) => flag.startsWith(`${known}=`))) {
+      carried.push(flag);
+    }
+  }
+  return carried;
 };
 
 /**
@@ -85,12 +129,20 @@ const workerPath = (): string => {
  */
 export function measureIsolated(request: IsolatedRequest): Promise<IsolatedOutcome> {
   const { timeoutMs = 60_000, maxOldSpaceMb } = request;
+  const worker = workerPath();
   return new Promise((resolve) => {
     const execArgv = [
-      ...(request.execArgv ?? []),
+      ...(request.execArgv ?? inheritedLoaderArgv(worker)),
       ...(maxOldSpaceMb === undefined ? [] : [`--max-old-space-size=${maxOldSpaceMb}`]),
     ];
-    const child = fork(workerPath(), { execArgv, stdio: ["ignore", "ignore", "pipe", "ipc"] });
+    const child = fork(worker, { execArgv, stdio: ["ignore", "ignore", "pipe", "ipc"] });
+
+    let stderr = "";
+    child.stderr?.on("data", (chunk: Buffer) => {
+      // Bounded: a child in a crash loop can produce more than anyone will read,
+      // and the useful part is the first error, not the thousandth.
+      if (stderr.length < 4_000) stderr += chunk.toString();
+    });
 
     let settled = false;
     const finish = (outcome: IsolatedOutcome): void => {
@@ -106,7 +158,9 @@ export function measureIsolated(request: IsolatedRequest): Promise<IsolatedOutco
 
     child.on("message", (message) => finish(message as IsolatedOutcome));
     child.on("error", (error) => finish({ status: "threw", message: error.message }));
-    child.on("exit", (code, signal) => finish({ status: "died", code, signal }));
+    child.on("exit", (code, signal) =>
+      finish({ status: "died", code, signal, stderr: stderr.trim() === "" ? undefined : stderr.trim() }),
+    );
 
     child.send(request);
   });
