@@ -40,6 +40,29 @@ describe("racing an operation", () => {
     expect(readSink()).not.toBe(before);
   });
 
+  /**
+   * A subject names itself, and that is not always enough to tell two arms
+   * apart. Racing two builds of one package against each other is the case that
+   * found this: both call themselves the same thing, so the table came back
+   * with two rows under one label, which still looks like a result.
+   */
+  it("keeps two arms distinguishable when the subject names them identically", () => {
+    const rows = raceOp(
+      "and",
+      [
+        { ...arm(arraySubject, a, b), label: "before/bulk" },
+        { ...arm(arraySubject, a, b), label: "after/bulk" },
+      ],
+      { rounds: 3, iterations: 5, warmup: 1 },
+    );
+    expect(rows.map((row) => row.subject).sort()).toEqual(["after/bulk", "before/bulk"]);
+  });
+
+  it("falls back to the subject's own name when no label is given", () => {
+    const rows = raceOp("and", [arm(arraySubject, a, b)], { rounds: 3, iterations: 5, warmup: 1 });
+    expect(rows[0]!.subject).toBe("sorted Uint32Array");
+  });
+
   it("skips a subject that does not implement the operation instead of crediting it", () => {
     const opless: Subject<Uint32Array> = {
       name: "no-ops",

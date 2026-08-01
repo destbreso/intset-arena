@@ -124,7 +124,7 @@ async function timingsFor(
     (a, b) => a - b,
   );
 
-  const arms: Array<{ subject: Subject; left: unknown; right: unknown }> = [];
+  const arms: Array<{ subject: Subject; label: string; left: unknown; right: unknown }> = [];
   for (const spec of panel) {
     let subject: Subject;
     try {
@@ -133,7 +133,10 @@ async function timingsFor(
       continue; // absent subjects are already reported in the memory table
     }
     try {
-      arms.push({ subject, ...buildArm(subject, workload.values, other) });
+      // Labeled by the panel spec, the same key the memory table uses, so the
+      // two tables line up and two entries that resolve to one self-reported
+      // name stay distinguishable.
+      arms.push({ subject, label: specLabel(spec), ...buildArm(subject, workload.values, other) });
     } catch {
       continue;
     }

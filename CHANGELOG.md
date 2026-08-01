@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- **Throughput rows are labeled by the panel spec, not by the subject's self-reported name.** A subject names itself, and two panel entries can resolve to the same name while being genuinely different arms: two builds of one package raced against each other, one library at two versions, a module under two configurations it does not reflect in its name. The report was printing two rows under one label, which is worse than not running the comparison, because it still looks like a result. Found on the first A/B run anyone attempted with this harness. The memory tables were already labeled this way, so the two tables now line up as a side effect.
+
 ## 0.2.0
 
 Two measurement errors and one closed door, all three found by pointing the arena at a subject it had never seen.

@@ -139,6 +139,18 @@ interface Arm<T> {
   subject: Subject<T>;
   left: T;
   right: T;
+  /**
+   * What to call this arm in the table, when the subject's own name does not
+   * tell it apart from another arm.
+   *
+   * A subject names itself, and two panel entries can resolve to the same name
+   * while being genuinely different arms: two builds of one package raced
+   * against each other, one library at two versions, a module under two
+   * configurations it does not reflect in its name. Without this the report
+   * prints two rows under one label, which is worse than not running the
+   * comparison at all, because it still looks like a result.
+   */
+  label?: string;
 }
 
 /**
@@ -221,7 +233,7 @@ export function raceOp<T>(op: OpName, arms: Array<Arm<T>>, options: BenchOptions
     const samples = perArm.get(arm)!;
     const nsPerOp = median(samples);
     return {
-      subject: arm.subject.name,
+      subject: arm.label ?? arm.subject.name,
       op,
       nsPerOp,
       minNsPerOp: Math.min(...samples),
