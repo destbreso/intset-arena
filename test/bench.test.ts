@@ -57,10 +57,11 @@ describe("racing an operation", () => {
   });
 
   /**
-   * The guard exists because the incumbent's own suite reported all seven of its
-   * contestants between 230 and 282 million operations per second on the query
-   * workload, plain `Set` included, which is what an eliminated call looks like.
-   * A benchmark that cannot notice that is not measuring anything.
+   * The guard exists because typedfastbitset's own published suite reported all
+   * seven of its contestants between 244 and 277 million operations per second
+   * on the query workload, plain `Set` at 274 million among them, which is what
+   * an eliminated call looks like rather than seven fast libraries. A benchmark
+   * that cannot notice that is not measuring anything.
    */
   it("flags a call that is not distinguishable from doing nothing", () => {
     const pretend: Subject<Uint32Array> = {

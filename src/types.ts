@@ -133,9 +133,9 @@ export interface Subject<T = unknown> {
 /**
  * Every operation returns something, and the benchmark consumes it.
  *
- * That is not ceremony. In the incumbent's own benchmark suite all seven
- * contestants measured between 230 and 282 million operations per second on the
- * query workload, with a plain `Set` at 279 million, which is what it looks like
+ * That is not ceremony. In typedfastbitset's own published suite all seven
+ * contestants measured between 244 and 277 million operations per second on the
+ * query workload, with a plain `Set` at 274 million, which is what it looks like
  * when the engine proves the result is unused and deletes the call. A number
  * that survives elimination is not a measurement of anything.
  */

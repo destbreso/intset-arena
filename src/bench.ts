@@ -14,11 +14,11 @@ import { type OpName, type Subject } from "./types.js";
  * the same code measured 1.43x against 1.06x. So arms alternate inside every
  * round, and the reported figure is the median across rounds.
  *
- * **A result nobody reads is a call the engine deletes.** In the incumbent's own
- * suite every contestant landed between 230 and 282 million operations per
- * second on the query workload, plain `Set` included, which is the signature of
- * an eliminated call rather than a fast one. Every operation here returns a
- * value that feeds a sink, and the sink is checked afterwards.
+ * **A result nobody reads is a call the engine deletes.** In typedfastbitset's
+ * own published suite every contestant landed between 244 and 277 million
+ * operations per second on the query workload, plain `Set` included, which is
+ * the signature of an eliminated call rather than a fast one. Every operation
+ * here returns a value that feeds a sink, and the sink is read afterwards.
  */
 
 export interface BenchOptions {

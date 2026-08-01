@@ -103,7 +103,7 @@ export function referenceFor(workload: Workload, bytesBySubject: ReadonlyMap<str
  * to, so it is not a self-describing encoding and cannot be weighed against one.
  * Using it produced an impossible answer: a uniform draw of 1,000 members from a
  * billion came out at 2,000 bytes against a 2,671-byte floor, which would beat a
- * counting argument. With the descriptive header included it is 9,992 bytes,
+ * counting argument. With the descriptive header included it is 9,704 bytes,
  * comfortably above the floor, as every uniform draw must be.
  */
 function isStructured(workload: Workload): boolean {
