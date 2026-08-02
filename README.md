@@ -6,6 +6,18 @@ That sounds like bookkeeping. It is the whole package. A sorted `Uint32Array`, a
 
 So the arena reports four separate tables, each labeled with what its counter measures, and refuses to sort across them.
 
+## What this is
+
+If you have not had to choose between integer-set libraries before, here is the situation this exists for.
+
+You have a lot of whole numbers and you need to keep them as a **set**: ask whether one is present, intersect two of them, count them. Document ids, user ids, row numbers, timestamps. There are at least six reasonable ways to hold that in JavaScript, and they are not variations on a theme. They are genuinely different structures with different costs: a plain `Set`, a sorted `Uint32Array`, a flat bitset with one bit per possible value, a compressed bitmap in the Roaring layout, the same Roaring as a native addon, and the same again compiled to WebAssembly.
+
+Which one is right depends on the **shape** of your numbers, and the ranking flips. Values arriving in long consecutive stretches make a compressed bitmap look magical and a sorted array look absurd. Ten thousand values scattered over a billion invert that completely, and the sorted array wins by a factor of sixty-nine. There is no answer to look up, which is why this is a harness and not a table of results.
+
+**A harness is the instrument, not the finding.** This package holds the subjects, the workload shapes, the measurement protocol, and the rules about what may be compared with what. You point it at some libraries, including your own, and it produces the table. It has no opinion about which should win, and it deliberately does not ship its author's integer-set library in the default panel: a benchmark whose default configuration includes the benchmark author's product is an advertisement. External subjects enter through a documented door instead, the same one anybody else's package uses.
+
+The hard part turned out not to be timing. It was memory. Asking JavaScript how many bytes a structure occupies is widely treated as unanswerable, and the reframing this is built on is that the question becomes answerable once you stop asking it globally: **not "how many bytes", but "how many bytes of which storage class, measured under stated conditions, with the residual error reported".** That is the rule at the top of this page, and the next sections are how it is enforced.
+
 ## Install
 
 ```
