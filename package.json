@@ -1,6 +1,6 @@
 {
   "name": "intset-arena",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "A benchmark arena for JavaScript integer-set representations: memory measured with the right counter per storage class and named in every cell, plus set-algebra throughput, across workload shapes that flip the ranking.",
   "type": "module",
   "exports": {
@@ -19,15 +19,17 @@
     "assets",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "docs"
   ],
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepublishOnly": "npm run build",
-    "chart": "node dist/cli.js --memory-only --svg assets/memory.svg --out /dev/null"
+    "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run verify:claims",
+    "chart": "node dist/cli.js --memory-only --svg assets/memory.svg --out /dev/null",
+    "verify:claims": "node scripts/verify-claims.mjs"
   },
   "keywords": [
     "bitset",
@@ -38,7 +40,7 @@
     "set",
     "typescript"
   ],
-  "author": "David Est\u00e9vez",
+  "author": "David Estévez",
   "license": "MIT",
   "engines": {
     "node": ">=18"

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.3
+
+**Two figures in the README did not reproduce on the machine the README names.** `Set` on the thin workload was printed as 31,216 bytes and the tool reads 20,640, a 51% overstatement; `bitset` on the dense one was printed as 378,752 against a real 349,504. Both were heap-used rows, on the counter the README's own table calls accurate to a fraction of a percent. Corrected from a fresh run.
+
+They survived because nothing could disagree with them: the tables were transcribed by hand from a run that was never committed. That run is committed now at `docs/REPORT.md`, which also ships in the tarball, and `npm run verify:claims` walks every memory figure in the README and demands the report agree. It was checked against the original defect and it catches it. `prepublishOnly` runs it.
+
+**The README was silent about a defect the tool itself declares.** All throughput races share one process, so a multi-workload run is biased toward subjects allocating outside the V8 heap: identical code measured 75.6 microseconds in one position and 191.0 in another. The changelog said so and the page a reader lands on did not. It does now, next to the timing numbers it affects.
+
+Also: `DEFAULT_PANEL` never containing a package by this harness's author was true and untested, which is one careless import away from being false in silence. There is a test. And `.gitignore` still carried `cache-arena-report/`, a copy-paste from the sibling package, while this tool's own output directory was not ignored.
+
 ## 0.2.2
 
 - **KNOWN DEFECT now printed on every multi-workload report, because it is real and not yet fixed.** The throughput races for all workloads share one process, so a workload measured late inherits the heap the earlier ones left, and that cost does not fall equally on every subject. Identical code, same subject, same workload: a pure-JavaScript arm read 75.6 us with its workload placed first and 191.0 us placed third, while the native arm beside it went 10.3 to 11.4. Settling the collector between workloads does not recover it, so the state is heap growth and compilation rather than garbage. Until each workload's race gets its own process the way each memory cell already does, a multi-workload run is biased toward subjects that allocate outside the V8 heap, and only a single-workload run gives an unbiased throughput figure.

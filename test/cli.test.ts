@@ -72,3 +72,24 @@ describe("the command line", () => {
     expect(parsed.mode).toBe("run");
   });
 });
+
+// The credibility promise, asserted instead of remembered.
+//
+// This harness is only worth anything to a stranger because the author's own
+// integer-set library is not in the panel it ships. That was true, and nothing
+// checked it, so it was one careless import away from stopping being true and
+// nobody would have found out from a red test.
+describe("neutrality of the default panel", () => {
+  const MINE = ["bitrun", "koffein", "impronta", "exactdiff", "rowstore", "abakojs", "ddbflow", "spawntrail"];
+
+  it("contains no package written by the author of this harness", () => {
+    const labels = DEFAULT_PANEL.map((spec) => specLabel(spec).toLowerCase());
+    for (const own of MINE) {
+      expect(labels.filter((l) => l.includes(own))).toEqual([]);
+    }
+  });
+
+  it("is not empty, so the check above means something", () => {
+    expect(DEFAULT_PANEL.length).toBeGreaterThan(4);
+  });
+});

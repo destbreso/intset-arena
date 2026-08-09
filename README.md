@@ -100,8 +100,8 @@ Measured on an Apple M4, Node 22.14, roaring 2.7.0, roaring-wasm 1.1.0, typedfas
 | sorted `Uint32Array` | 4,000 | array-buffers |
 | SparseTypedFastBitSet | 128,209,704 | array-buffers |
 | typedfastbitset | 189,646,168 | array-buffers |
-| `Set` | 31,216 | heap-used |
-| bitset | 343,721,048 | heap-used |
+| `Set` | 20,640 | heap-used |
+| bitset | 343,703,792 | heap-used |
 | roaring | 43,360 | own-counter, payload alone 2,000 |
 | roaring-wasm | 9,992 | serialized-size, a different quantity |
 
@@ -112,8 +112,8 @@ Measured on an Apple M4, Node 22.14, roaring 2.7.0, roaring-wasm 1.1.0, typedfas
 | SparseTypedFastBitSet | 139,256 | array-buffers | 1.11x |
 | typedfastbitset | 163,832 | array-buffers | 1.31x |
 | sorted `Uint32Array` | 2,000,040 | array-buffers | 16.00x |
-| bitset | 378,752 | heap-used | 3.03x |
-| `Set` | 10,496,496 | heap-used | 83.97x |
+| bitset | 349,504 | heap-used | 2.80x |
+| `Set` | 10,485,920 | heap-used | 83.89x |
 | roaring | 131,824 | own-counter | 1.05x |
 
 The same subjects, and everything about the answer changes: five orders of magnitude of spread on the first shape, less than two on the second, and a different representation in front.
@@ -133,6 +133,8 @@ Read those three numbers carefully, because they come from different counters an
 The crossover is measured rather than asserted: sweeping members per container with the container count fixed, roaring's allocator delta crosses below the array's 4n between 22 and 24. A least-squares fit of the per-container overhead said 21.6 and was wrong, because the allocator moves in capacity steps, so the cost is a staircase and not a line.
 
 Speed at that shape agrees and is measured on one clock for everyone: intersection takes 3.8 microseconds for the array against roaring's 77. Union does not agree, which is worth knowing before generalizing: the array's merge allocates the entire result, so it takes 333 microseconds where roaring-wasm takes 22.
+
+**Read the timing rows with a hand on the brake, though.** The memory axis is the trustworthy half of this tool. The throughput races all share one process, so a run covering several workloads is biased toward subjects that allocate outside the V8 heap, and the size of that bias is not small: identical code measured 75.6 microseconds in one position and 191.0 in another, purely from where in the run it landed. Every timing figure on this page is therefore comparable inside its own workload and to nothing else, and the fix, one process per workload, is the next thing this package owes its own thesis. There is a rig for it already in the sibling package that consumes this one.
 
 **At high density over a bounded universe the compression stops buying anything.** At 50% of a million, roaring, SparseTypedFastBitSet and typedfastbitset sit between 1.05x and 1.31x of the information floor. They have converged on storing one bit per value, and roaring is a bitmap container with extra bookkeeping. Pick on simplicity, not on bytes.
 
