@@ -93,6 +93,8 @@ The axis that decides everything is not sparsity, it is **members per container*
 
 Measured on an Apple M4, Node 22.14, roaring 2.7.0, roaring-wasm 1.1.0, typedfastbitset 0.8.0, bitset 5.2.3. Excerpted from the tool's own output, which means grouped by counter and ranked only inside a group. The three roaring insertion variants read identically on both of these shapes and collapse to one row.
 
+That run is committed at `docs/REPORT.md` and ships in the tarball, so every memory figure on this page has a run behind it that you can read. `intset-arena --memory-only --out docs/REPORT.md` regenerates it, and `npm run verify:claims` walks the memory rows of this README and fails if the report disagrees with any of them.
+
 **1,000 members over a universe of a billion**, about one per container:
 
 | subject | bytes | counter |
@@ -137,6 +139,16 @@ Speed at that shape agrees and is measured on one clock for everyone: intersecti
 **Read the timing rows with a hand on the brake, though.** The memory axis is the trustworthy half of this tool. The throughput races all share one process, so a run covering several workloads is biased toward subjects that allocate outside the V8 heap, and the size of that bias is not small: identical code measured 75.6 microseconds in one position and 191.0 in another, purely from where in the run it landed. Every timing figure on this page is therefore comparable inside its own workload and to nothing else, and the fix, one process per workload, is the next thing this package owes its own thesis. There is a rig for it already in the sibling package that consumes this one.
 
 **At high density over a bounded universe the compression stops buying anything.** At 50% of a million, roaring, SparseTypedFastBitSet and typedfastbitset sit between 1.05x and 1.31x of the information floor. They have converged on storing one bit per value, and roaring is a bitmap container with extra bookkeeping. Pick on simplicity, not on bytes.
+
+### When not to use the arena
+
+The memory protocol is why this package exists and it is not free: a fork per subject per workload, a settled collector around every reading, and a vocabulary of counters to learn before a table means anything. Three cases where you should not pay for it.
+
+**You only need timing.** `tinybench`, `mitata` and `benchmark` (Benchmark.js) are general-purpose runners that will time any function you hand them, and none of them asks you where your bytes live. Use one of those and keep the one rule that is not optional: consume every result into a sink the engine cannot prove unused, or you are timing a deleted call.
+
+**Your question is about the process and not about one structure.** This measures one subject in one child on purpose, so it cannot tell you what your application holds. `v8.writeHeapSnapshot()` from `node:v8` and the DevTools heap profiler answer that question, and `v8.getHeapStatistics()` is the cheap version of it.
+
+**You are not choosing between libraries.** If the shape of your data is fixed and you already know your members per container, the sections above say which side of the crossover you are on, and running the panel will tell you the same thing more slowly.
 
 ## The insertion path is a two-order-of-magnitude decision
 
@@ -217,6 +229,122 @@ This is also the only honest way for me to weigh my own libraries in here. A har
 Sizes accept underscores and exponents: `1_000_000` and `1e9` both work. Every generator is seeded, so a run repeats.
 
 The two shapes that make compressed representations look bad are not optional. A benchmark that never visits the region where its subject loses is not measuring a tradeoff, it is advertising.
+
+## API
+
+The CLI and the library are the same driver. `run` gathers, the `render*` functions print, and nothing in between has an opinion about who should win.
+
+```ts
+run(options?: RunOptions): Promise<WorkloadReport[]>
+
+interface RunOptions {
+  workloads?: readonly Workload[];   // default: defaultWorkloads(), the seven shapes
+  panel?: readonly PanelSpec[];      // default: DEFAULT_PANEL, the nine subjects
+  ops?: readonly OpName[];           // default: ["and", "or"]
+  memoryOnly?: boolean;              // skip the throughput axis, the slower of the two
+  timeoutMs?: number;                // per measurement child, default 120_000
+  maxOldSpaceMb?: number;            // cap the child's old space
+  execArgv?: readonly string[];      // extra flags for the measurement child
+}
+
+interface PanelSpec {
+  id: string;                        // one of PANEL_IDS, or any label when `module` is set
+  insertion?: "bulk" | "range-aware";
+  runOptimize?: boolean;
+  module?: string;                   // any specifier Node can import
+  exportName?: string;               // default "createSubject"
+}
+```
+
+A `WorkloadReport` is `{ workload, memory, timings? }`. Each `MemoryCell` in `memory` carries either a `reading` of `{ bytes, counter, settled, caveat? }` or an `outcome` of `threw`, `timeout`, `died` or `unavailable` with its detail, because a subject that could not finish is a result and not a missing row.
+
+Rendering, all of it pure functions over what `run` returned:
+
+```ts
+renderReport(reports): string                 // the whole markdown report
+renderMemory(cells, reference?): string       // one workload's memory tables, grouped by counter
+renderTimings(timings): string                // one workload's throughput tables
+renderWorkloadShape(workload): string         // a shape's own facts, before any subject
+renderMemoryChart(reports, options?): string  // SVG, one panel per counter
+```
+
+Workload builders, every one seeded so a run repeats:
+
+```ts
+uniform(n, universe, seed = 1): Workload
+clustered(clusters, perCluster, universe, seed = 1): Workload
+solidRun(n, universe): Workload
+dense(fraction, universe, seed = 1): Workload
+thinlySpread(n, universe, seed = 1): Workload
+defaultWorkloads(): Workload[]
+```
+
+### The subject contract
+
+What a module named by `PanelSpec.module` has to export, either as `createSubject(spec)` or directly under `exportName`:
+
+```ts
+interface Subject<T> {
+  name: string;
+  version?: string;
+  storage: "typed-array" | "js-heap" | "native" | "wasm" | "mixed";
+  build(values: Uint32Array): T;
+  has(set: T, value: number): boolean;
+  size(set: T): number;
+  optimize?(set: T): void;      // the declared compaction stage, which shows in the row
+  ownBytes?(set: T): number;    // the library's own per-set accounting
+  ownBytesTotal?(): number;     // the library's process-wide counter, read as a delta
+  serializedBytes?(set: T): number;
+  ops?: SetOps<T>;              // and, or, andNot, xor, cardinality, checksum, each optional
+}
+```
+
+`storage` is the load-bearing field, because it decides which counter is read. A `native` subject offering neither `ownBytesTotal` nor `ownBytes` is refused rather than measured: no V8 counter can see those bytes, so there is no honest reading to take. Every operation in `ops` returns a value and the harness feeds it to a sink, and any operation may be omitted, which gives an empty cell instead of a subject credited with the fastest time for doing nothing.
+
+### Below the driver
+
+```ts
+measureIsolated(request): Promise<IsolatedOutcome>   // one subject, one workload, one forked child
+measureBuild(subject, values, options?): Promise<MeasureResult<T>>   // in-process, settled by default
+raceOp(op, arms, { rounds?, iterations?, warmup? }): OpTiming[]
+containerProfile(workload, assumeRunOptimize?): ContainerProfile
+portableSerializedBytes(profile): number
+combinatorialBoundBytes(n, universe): number
+```
+
+`measureBuild` takes `{ settleGc, warmUp }`, both on by default, and the warm-up applies only to the heap-based counters since compiled code is not an ArrayBuffer. They are switches at all because this harness demonstrates its own failure modes by reproducing them, and a reading taken with either turned off comes back marked rather than clean.
+
+Constants worth naming: `DEFAULT_PANEL`, `PANEL_IDS`, `SORTED_ARRAY_CROSSOVER` (23), `ELIMINATION_MARGIN` (3), `CONTAINER_WIDTH` (65,536), `BITMAP_CONTAINER_BYTES` (8,192), `ARRAY_TO_BITMAP` (4,096), and `SUMMABLE`, the only pair of counters this package will add.
+
+### Command line
+
+```
+-w, --workload <spec>    Workload, repeatable. Default: the seven-shape panel.
+-p, --panel <spec>       Subject, repeatable, written as the report prints it.
+-o, --op <name>          and, or, andNot, xor, cardinality, checksum. Default: and, or.
+    --memory-only        Skip the throughput axis.
+    --out <file>         Write the markdown report here instead of stdout.
+    --svg <file>         Also write the memory chart here, one panel per counter.
+    --timeout <ms>       Give up on one measurement. Default: 120000.
+    --max-old-space <mb> Cap the child's heap, so an OOM is a cell and not a crash.
+    --list               Print the workload and subject vocabulary, then exit.
+-h, --help               This list.
+```
+
+The exit code is part of the interface: 0 when every reading settled, 1 when any did not, 2 for a bad argument. A cell that failed to complete does not fail the run, because the table says so and that is the result. A cell measured without a settled collector does, because the error there has no sign and a scripted run must not treat one as a measurement.
+
+## Known limits, stated rather than hidden
+
+- **A multi-workload run is biased on the throughput axis.** All the races share one process, so a workload measured late inherits the heap the earlier ones left, and that cost does not fall equally: identical code read 75.6 microseconds in one position and 191.0 in another. Only a single-workload run gives an unbiased throughput figure. The memory axis does not have this problem, since every cell already gets its own child.
+- **Timings are comparable inside one race and nowhere else.** Arms are interleaved within a race and not across races, so an intersection and a union printed in adjacent tables are two runs rather than two columns.
+- **There is no live-bytes instrument for wasm.** Those rows report serialized size, a lower bound on the live form and a different quantity from every other live figure in the table.
+- **`own-counter` is quantized.** It reports what the allocator handed out, in capacity steps, so one figure covers a range of set sizes and a difference smaller than a step is not resolvable.
+- **Only `array-buffers` is exact.** `heap-used` is accurate to a fraction of a percent and not to the byte, and `heap-and-buffers` is no better than its coarser half.
+- **Exactness needs a quiet machine.** The counters are process-wide. The child isolates the subject from the harness, not from whatever else the box is running.
+- **`--max-old-space` bounds `js-heap` subjects only.** ArrayBuffers are allocated outside the old space and sail straight past the cap, so to bound a typed-array backend, cap the workload instead.
+- **The elimination threshold is chosen and not derived.** Rows under 3x the harness's own measured per-call floor are flagged, and the ratio is printed on every row so the line can be moved.
+- **The combinatorial floor binds only on uniform draws.** On structured shapes the ratio is omitted rather than printed, because there a real encoding goes under it.
+- **`verify:claims` compares, it does not measure.** It walks the memory rows of this README against `docs/REPORT.md` and fails on a disagreement. Regenerating the report is a separate job, and the committed run is memory-only, so the timing figures on this page are not under that check.
 
 ## License
 
