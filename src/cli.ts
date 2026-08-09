@@ -39,6 +39,10 @@ Options
   -p, --panel <spec>       Subject, repeatable, written as the report prints it.
   -o, --op <name>          Operation to time, repeatable. Default: and, or.
       --memory-only        Skip the throughput axis, which is much the slower one.
+      --replicates <n>     Separate processes behind each timing. Default: 5.
+                           Two subjects are ordered only when every replicate
+                           agrees, so one process prints medians and ranks
+                           nothing.
       --out <file>         Write the markdown report here instead of stdout.
       --svg <file>         Also write the memory chart here, one panel per counter.
       --timeout <ms>       Give up on one measurement. Default: 120000.
@@ -129,6 +133,7 @@ interface Parsed {
   svg?: string;
   timeoutMs?: number;
   maxOldSpaceMb?: number;
+  replicates?: number;
   mode: "run" | "help" | "list";
 }
 
@@ -183,6 +188,10 @@ export function parseArgs(argv: readonly string[]): Parsed {
         parsed.timeoutMs = count(next(i, flag), "--timeout");
         i++;
         break;
+      case "--replicates":
+        parsed.replicates = count(next(i, flag), "--replicates");
+        i++;
+        break;
       case "--max-old-space":
         parsed.maxOldSpaceMb = count(next(i, flag), "--max-old-space");
         i++;
@@ -232,6 +241,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     memoryOnly: parsed.memoryOnly,
     timeoutMs: parsed.timeoutMs,
     maxOldSpaceMb: parsed.maxOldSpaceMb,
+    replicates: parsed.replicates,
   });
 
   if (parsed.svg !== undefined) {

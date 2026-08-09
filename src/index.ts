@@ -17,6 +17,14 @@ export type { ChartOptions } from "./chart.js";
 export type { BenchOptions, OpTiming } from "./bench.js";
 export { measureIsolated } from "./isolate.js";
 export type { IsolatedOutcome, IsolatedRequest } from "./isolate.js";
+export { fingerprint, pairwise, poolReplicates, separate, timeAcrossProcesses } from "./replicate.js";
+export type {
+  ClockSummary,
+  ReplicateOptions,
+  ReplicatedResult,
+  ReplicatedTiming,
+  Separation,
+} from "./replicate.js";
 export {
   canSettle,
   formatReading,
@@ -66,7 +74,7 @@ export {
   portableSerializedBytes,
 } from "./container-model.js";
 export type { ContainerKind, ContainerProfile, ContainerShape } from "./container-model.js";
-export { DEFAULT_PANEL, run, specLabel } from "./run.js";
+export { DEFAULT_PANEL, DEFAULT_REPLICATES, run, specLabel, timingsFor } from "./run.js";
 export type { RunOptions } from "./run.js";
 export {
   renderMemory,

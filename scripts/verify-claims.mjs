@@ -74,10 +74,37 @@ if (checked === 0) {
   process.exit(1);
 }
 
+// The two clock claims the README makes about the committed run.
+//
+// They were the first numbers on the page to come from a run nobody could point
+// at: a pair of medians observed on an ad-hoc single-workload invocation and
+// quoted as though they described the panel. Now they are read off the report
+// or they fail, the same rule the memory rows above have had since 0.2.3.
+{
+  const unordered = [...report.matchAll(/^> unordered on .*median ratio ([\d.]+)x/gm)].map((m) => Number(m[1]));
+  const claimedCount = Number(/\*\*(\d+) pairs unordered\*\*/.exec(readme)?.[1] ?? NaN);
+  const claimedWidest = Number(
+    /widest of them sits at a median ratio of \*\*([\d.]+)x\*\*/.exec(readme)?.[1] ?? NaN,
+  );
+
+  if (Number.isNaN(claimedCount) || Number.isNaN(claimedWidest)) {
+    problems.push("the README no longer states an unordered count and a widest ratio, so nothing checks them");
+  } else {
+    checked += 2;
+    if (unordered.length !== claimedCount) {
+      problems.push(`the README says ${claimedCount} pairs unordered and the report has ${unordered.length}`);
+    }
+    const widest = unordered.length > 0 ? Math.max(...unordered) : 0;
+    if (Math.abs(widest - claimedWidest) > 0.005) {
+      problems.push(`the README says the widest unordered pair is ${claimedWidest}x and the report says ${widest}x`);
+    }
+  }
+}
+
 for (const p of problems) console.log(`  MISMATCH  ${p}`);
 console.log(
   problems.length === 0
-    ? `${checked} memory figures in the README all appear in docs/REPORT.md.`
-    : `\n${problems.length} of ${checked} figures do not match the committed run. Regenerate the report or fix the README, and do not leave the number standing.`,
+    ? `${checked} README figures all appear in docs/REPORT.md.`
+    : `\n${problems.length} of ${checked} claims do not match the committed run. Regenerate the report or fix the README, and do not leave the number standing.`,
 );
 process.exit(problems.length === 0 ? 0 : 1);

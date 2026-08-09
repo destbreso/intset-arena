@@ -1,6 +1,6 @@
 import { describeProfile, portableSerializedBytes, profileContainers } from "./container-model.js";
 import { combinatorialReference, rankByCounter, type Reference } from "./optimality.js";
-import { type OpTiming } from "./bench.js";
+import { pairwise, type ClockSummary, type ReplicatedTiming } from "./replicate.js";
 import { counterDescription, type MemoryReading } from "./types.js";
 import { combinatorialBoundBytes, type Workload } from "./workloads.js";
 
@@ -38,7 +38,11 @@ export interface MemoryCell {
 export interface WorkloadReport {
   workload: Workload;
   memory: MemoryCell[];
-  timings?: OpTiming[];
+  timings?: ReplicatedTiming[];
+  /** What the replicates could and could not order. Absent below two of them. */
+  clock?: ClockSummary;
+  /** Replicates that produced nothing, with why. A silent loss is a smaller k. */
+  lostReplicates?: string[];
 }
 
 const bytes = (value: number): string => value.toLocaleString("en-US");
@@ -134,9 +138,9 @@ export function renderMemory(cells: readonly MemoryCell[], reference?: Reference
 }
 
 /** Throughput, ranked against the fastest arm, with any suspect cell called out. */
-export function renderTimings(timings: readonly OpTiming[]): string {
+export function renderTimings(timings: readonly ReplicatedTiming[], clock?: ClockSummary): string {
   if (timings.length === 0) return "";
-  const byOp = new Map<string, OpTiming[]>();
+  const byOp = new Map<string, ReplicatedTiming[]>();
   for (const timing of timings) {
     const list = byOp.get(timing.op) ?? [];
     list.push(timing);
@@ -159,43 +163,87 @@ export function renderTimings(timings: readonly OpTiming[]): string {
     );
     out.push("");
     out.push(
-      "KNOWN DEFECT, stated because it is not fixed yet: every workload's races run in ONE " +
-        "process, so a workload measured late inherits the heap the earlier ones left, and that " +
-        "does not fall equally on every subject. Measured on identical code, the same subject and " +
-        "the same workload: a pure-JavaScript arm read 75.6 us with its workload placed first and " +
-        "191.0 us placed third, while the native arm beside it moved from 10.3 to 11.4. Settling " +
-        "the collector between workloads does not recover it. Until each workload's race gets its " +
-        "own process, a multi-workload run is biased toward subjects that allocate outside the V8 " +
-        "heap, and a single-workload run is the only unbiased throughput figure this tool produces.",
+      "Each workload's races now run in their own processes, which removes a bias this report " +
+        "used to carry and describe. When every workload was timed in one process, one measured " +
+        "late inherited the heap the earlier ones left, and that did not fall equally on every " +
+        "subject: on identical code, a pure-JavaScript arm read 75.6 us with its workload placed " +
+        "first and 191.0 us placed third, while the native arm beside it moved from 10.3 to 11.4. " +
+        "Settling the collector between workloads did not recover it. A replicate is a fresh " +
+        "process that times one workload and exits, so position in the panel no longer buys a " +
+        "subject anything.",
     );
   }
   for (const [op, rows] of byOp) {
     const sorted = [...rows].sort((a, b) => a.nsPerOp - b.nsPerOp);
     const best = sorted[0]!.nsPerOp;
+    const k = sorted[0]!.replicates;
     out.push("");
     out.push(
-      `**${op}**, median of ${sorted[0]!.rounds} interleaved rounds, ` +
-        `against a measured harness floor of ${sorted[0]!.floorNsPerOp.toFixed(1)} ns per call`,
+      `**${op}**, median of ${sorted[0]!.rounds} interleaved rounds in each of ${k} ` +
+        `separate process${k === 1 ? "" : "es"}, against a measured harness floor of ` +
+        `${sorted[0]!.floorNsPerOp.toFixed(1)} ns per call`,
     );
     out.push("");
-    out.push("| subject | us per call | vs best | spread | vs floor |");
-    out.push("|---|---|---|---|---|");
+    // Two dispersion columns, because they answer different questions and this
+    // table used to print only one of them. `within` varies only what a single
+    // process can vary; `run to run` is what a reader gets by running the
+    // command again. Neither bounds the other: on the panel's own output a
+    // subject read 11.9% within and 9.2% across while its neighbour read 6.4%
+    // and 2.8%, so the two are not one quantity measured twice.
+    out.push("| subject | us per call | vs best | within | run to run | vs floor |");
+    out.push("|---|---|---|---|---|---|");
     for (const row of sorted) {
-      const spread = `${(row.minNsPerOp / 1000).toFixed(1)} to ${(row.maxNsPerOp / 1000).toFixed(1)}`;
+      const within = row.withinRun === undefined ? "n/a" : `${(row.withinRun * 100).toFixed(1)}%`;
+      const across = row.runToRun === undefined ? "not measured" : `${(row.runToRun * 100).toFixed(1)}%`;
       // How much headroom the row had over doing nothing at all, so a reader can
       // judge a fast cell instead of trusting the flag.
       const headroom =
         row.suspectedElimination === undefined
           ? `${(row.nsPerOp / row.floorNsPerOp).toFixed(0)}x`
           : "**suspect**";
+      // A sorted table is read by comparing neighbours, so the pair that has to
+      // carry a warning is the one immediately above. Two of these rows have
+      // come out in opposite orders on consecutive runs of the same command
+      // while the sign test declined to order them both times, and a reader
+      // scanning the column would have read a ranking out of that twice.
+      const above = sorted[sorted.indexOf(row) - 1];
+      const verdict = above === undefined ? undefined : pairwise(above, row);
+      const ratio =
+        verdict !== undefined && !verdict.established
+          ? `${(row.nsPerOp / best).toFixed(2)}x, not ordered against ${above!.subject}`
+          : `${(row.nsPerOp / best).toFixed(2)}x`;
       out.push(
         `| ${row.subject} | ${(row.nsPerOp / 1000).toFixed(1)} | ` +
-          `${(row.nsPerOp / best).toFixed(2)}x | ${spread} | ${headroom} |`,
+          `${ratio} | ${within} | ${across} | ${headroom} |`,
       );
     }
     for (const row of sorted) {
       if (row.suspectedElimination !== undefined) {
         out.push(`> ${row.subject}: ${row.suspectedElimination}`);
+      }
+    }
+  }
+
+  if (clock !== undefined) {
+    out.push("");
+    if (clock.replicates < 2) {
+      out.push(
+        "> One process, so nothing above has a measured uncertainty and no two rows have been " +
+          "ordered. Raise the replicate count before quoting a ranking.",
+      );
+    } else {
+      out.push(
+        `> The replicates order **${clock.separated} of ${clock.pairs}** pairs. Two subjects are ` +
+          `called apart only when every one of the ${clock.replicates} replicates agreed on the ` +
+          `direction, which is p = ${clock.alpha.toFixed(4)} per pair under the null that they are ` +
+          `equally fast, so a table this size expects ${clock.expectedSpurious.toFixed(2)} separations ` +
+          "by chance alone. The rest are unordered, which is a result and not a gap.",
+      );
+      for (const pair of clock.unresolved.slice(0, 5)) {
+        out.push(
+          `> unordered on **${pair.op}**: ${pair.faster} against ${pair.slower}, ` +
+            `${pair.wins} of ${pair.replicates} replicates one way, median ratio ${pair.ratio.toFixed(2)}x`,
+        );
       }
     }
   }
@@ -220,10 +268,23 @@ export function renderReport(reports: readonly WorkloadReport[]): string {
     out.push("");
     out.push("### memory");
     out.push(renderMemory(report.memory, reference));
-    if (report.timings !== undefined && report.timings.length > 0) {
+    // `timings === undefined` is the caller declining the axis. An empty array
+    // is the axis running and producing nothing, which is a failure and must
+    // not read as a decision. A build once shipped without the replicate entry
+    // point and every child died on startup; the report printed no throughput
+    // section and no reason, and looked exactly like `--memory-only`.
+    if (report.timings !== undefined) {
       out.push("");
       out.push("### throughput");
-      out.push(renderTimings(report.timings));
+      if (report.timings.length === 0) {
+        out.push("");
+        out.push("> Nothing was timed. Every replicate failed, and here is each one:");
+      } else {
+        out.push(renderTimings(report.timings, report.clock));
+      }
+      // A replicate that died is a smaller k than the header claims, so it is
+      // named rather than absorbed.
+      for (const lost of report.lostReplicates ?? []) out.push(`> ${lost}`);
     }
   }
 

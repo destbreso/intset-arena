@@ -136,7 +136,7 @@ The crossover is measured rather than asserted: sweeping members per container w
 
 Speed at that shape agrees and is measured on one clock for everyone: intersection takes 3.8 microseconds for the array against roaring's 77. Union does not agree, which is worth knowing before generalizing: the array's merge allocates the entire result, so it takes 333 microseconds where roaring-wasm takes 22.
 
-**Read the timing rows with a hand on the brake, though.** The memory axis is the trustworthy half of this tool. The throughput races all share one process, so a run covering several workloads is biased toward subjects that allocate outside the V8 heap, and the size of that bias is not small: identical code measured 75.6 microseconds in one position and 191.0 in another, purely from where in the run it landed. Every timing figure on this page is therefore comparable inside its own workload and to nothing else, and the fix, one process per workload, is the next thing this package owes its own thesis. There is a rig for it already in the sibling package that consumes this one.
+**Read the timing rows with a hand on the brake, though.** The memory axis is exact and the clock is an estimate, and an estimate needs an apparatus the exact side does not. Each timing here is the median of interleaved rounds in each of five separate processes, and two subjects are ranked only when all five agreed on the direction. That rule is not ceremony: across the panel in [`docs/REPORT.md`](docs/REPORT.md) it leaves **24 pairs unordered**, and the widest of them sits at a median ratio of **1.29x**. Ranking on the medians alone would have published every one of those as a result. Timings also stay comparable inside their own table and nowhere else, since arms are interleaved within a race and not across races.
 
 **At high density over a bounded universe the compression stops buying anything.** At 50% of a million, roaring, SparseTypedFastBitSet and typedfastbitset sit between 1.05x and 1.31x of the information floor. They have converged on storing one bit per value, and roaring is a bitmap container with extra bookkeeping. Pick on simplicity, not on bytes.
 
@@ -242,6 +242,7 @@ interface RunOptions {
   panel?: readonly PanelSpec[];      // default: DEFAULT_PANEL, the nine subjects
   ops?: readonly OpName[];           // default: ["and", "or"]
   memoryOnly?: boolean;              // skip the throughput axis, the slower of the two
+  replicates?: number;               // processes behind each timing, default 5
   timeoutMs?: number;                // per measurement child, default 120_000
   maxOldSpaceMb?: number;            // cap the child's old space
   execArgv?: readonly string[];      // extra flags for the measurement child
@@ -256,14 +257,14 @@ interface PanelSpec {
 }
 ```
 
-A `WorkloadReport` is `{ workload, memory, timings? }`. Each `MemoryCell` in `memory` carries either a `reading` of `{ bytes, counter, settled, caveat? }` or an `outcome` of `threw`, `timeout`, `died` or `unavailable` with its detail, because a subject that could not finish is a result and not a missing row.
+A `WorkloadReport` is `{ workload, memory, timings?, clock?, lostReplicates? }`. Each `MemoryCell` in `memory` carries either a `reading` of `{ bytes, counter, settled, caveat? }` or an `outcome` of `threw`, `timeout`, `died` or `unavailable` with its detail, because a subject that could not finish is a result and not a missing row. Each timing carries `perReplicate`, one median per process with a `null` where that process had no figure, plus `withinRun` and `runToRun`; `clock` says how many pairs the replicates ordered and at what per-pair false positive rate, and `lostReplicates` names any process that produced nothing, since a silent loss is a smaller k than the header claims.
 
 Rendering, all of it pure functions over what `run` returned:
 
 ```ts
 renderReport(reports): string                 // the whole markdown report
 renderMemory(cells, reference?): string       // one workload's memory tables, grouped by counter
-renderTimings(timings): string                // one workload's throughput tables
+renderTimings(timings, clock?): string        // one workload's throughput tables
 renderWorkloadShape(workload): string         // a shape's own facts, before any subject
 renderMemoryChart(reports, options?): string  // SVG, one panel per counter
 ```
@@ -323,6 +324,8 @@ Constants worth naming: `DEFAULT_PANEL`, `PANEL_IDS`, `SORTED_ARRAY_CROSSOVER` (
 -p, --panel <spec>       Subject, repeatable, written as the report prints it.
 -o, --op <name>          and, or, andNot, xor, cardinality, checksum. Default: and, or.
     --memory-only        Skip the throughput axis.
+    --replicates <n>     Separate processes behind each timing. Default: 5.
+                         One process prints medians and ranks nothing.
     --out <file>         Write the markdown report here instead of stdout.
     --svg <file>         Also write the memory chart here, one panel per counter.
     --timeout <ms>       Give up on one measurement. Default: 120000.
@@ -335,7 +338,7 @@ The exit code is part of the interface: 0 when every reading settled, 1 when any
 
 ## Known limits, stated rather than hidden
 
-- **A multi-workload run is biased on the throughput axis.** All the races share one process, so a workload measured late inherits the heap the earlier ones left, and that cost does not fall equally: identical code read 75.6 microseconds in one position and 191.0 in another. Only a single-workload run gives an unbiased throughput figure. The memory axis does not have this problem, since every cell already gets its own child.
+- **The clock is an estimate and the memory axis is not.** A byte count is a function of the workload and comes out the same on a second run; a timing does not. Five separate processes, unanimity or no verdict, and both dispersions printed is what stands in for that, and it is weaker than exactness. Raise `--replicates` before quoting a close pair: at five, unanimity is p = 0.0625 per pair, and a table asking enough questions will hand out a free separation eventually. The report prints how many it expects.
 - **Timings are comparable inside one race and nowhere else.** Arms are interleaved within a race and not across races, so an intersection and a union printed in adjacent tables are two runs rather than two columns.
 - **There is no live-bytes instrument for wasm.** Those rows report serialized size, a lower bound on the live form and a different quantity from every other live figure in the table.
 - **`own-counter` is quantized.** It reports what the allocator handed out, in capacity steps, so one figure covers a range of set sizes and a difference smaller than a step is not resolvable.

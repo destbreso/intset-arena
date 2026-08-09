@@ -1,6 +1,6 @@
 {
   "name": "intset-arena",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "A benchmark arena for JavaScript integer-set representations: memory measured with the right counter per storage class and named in every cell, plus set-algebra throughput, across workload shapes that flip the ranking.",
   "type": "module",
   "exports": {

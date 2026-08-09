@@ -1,5 +1,6 @@
-import { raceOp } from "./bench.js";
+import { raceOp, type OpTiming } from "./bench.js";
 import { measureIsolated, siblingPath } from "./isolate.js";
+import { timeAcrossProcesses } from "./replicate.js";
 import { type PanelSpec } from "./panel-entry.js";
 import { type MemoryCell, type WorkloadReport } from "./report.js";
 import { type OpName, type Subject } from "./types.js";
@@ -36,7 +37,27 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Skip the throughput axis, which is much slower than the memory axis. */
   memoryOnly?: boolean;
+  /**
+   * Separate processes behind each throughput figure.
+   *
+   * One is allowed and is never the right answer for anything published: with a
+   * single process the report can print a median and cannot order two subjects,
+   * because there is nothing to pair. It is here for a fast local loop.
+   */
+  replicates?: number;
 }
+
+/**
+ * Five, because that is where unanimity starts being worth printing.
+ *
+ * A pair separated by unanimity across k replicates has p = 2^(1-k), so three
+ * replicates give 0.25 per pair and a nine-subject table asks 36 questions:
+ * nine free separations, which is not a result. Five gives 0.0625 and a little
+ * over two, seven gives 0.0156. Five is the floor at which the number printed
+ * next to the table stops embarrassing it, and the report prints that number
+ * either way so a reader can raise it.
+ */
+export const DEFAULT_REPLICATES = 5;
 
 export const DEFAULT_PANEL: PanelSpec[] = [
   { id: "sorted-array" },
@@ -112,11 +133,19 @@ function buildArm(subject: Subject, left: Uint32Array, right: Uint32Array): { le
   return { left: a, right: b };
 }
 
-async function timingsFor(
+/**
+ * The throughput axis for one workload, inside THIS process.
+ *
+ * Exported because a replicate is exactly this function in a fresh process: the
+ * child in `timing-entry` calls it, so what gets repeated is what gets
+ * measured, rather than a second implementation free to drift from the first.
+ */
+export async function timingsFor(
   workload: Workload,
   panel: readonly PanelSpec[],
   ops: readonly OpName[],
-): Promise<WorkloadReport["timings"]> {
+  options: { rounds?: number; iterations?: number } = {},
+): Promise<OpTiming[]> {
   const { createSubject } = await import("./panel-entry.js");
   // x -> (x + 1) mod U is a bijection, so the second operand has exactly the
   // same member count as the first and overlaps it heavily.
@@ -142,8 +171,10 @@ async function timingsFor(
     }
   }
 
+  const rounds = options.rounds ?? 7;
+  const iterations = options.iterations ?? 20;
   const timings = [];
-  for (const op of ops) timings.push(...raceOp(op, arms as never, { rounds: 7, iterations: 20 }));
+  for (const op of ops) timings.push(...raceOp(op, arms as never, { rounds, iterations }));
   return timings;
 }
 
@@ -151,12 +182,26 @@ export async function run(options: RunOptions = {}): Promise<WorkloadReport[]> {
   const workloads = options.workloads ?? defaultWorkloads();
   const panel = options.panel ?? DEFAULT_PANEL;
   const ops = options.ops ?? (["and", "or"] as OpName[]);
+  const replicates = Math.max(1, options.replicates ?? DEFAULT_REPLICATES);
 
   const reports: WorkloadReport[] = [];
   for (const workload of workloads) {
     const memory = await memoryFor(workload, panel, options);
-    const timings = options.memoryOnly === true ? undefined : await timingsFor(workload, panel, ops);
-    reports.push({ workload, memory, timings });
+    if (options.memoryOnly === true) {
+      reports.push({ workload, memory });
+      continue;
+    }
+    const { cells, lost, clock } = await timeAcrossProcesses(workload, panel, ops, {
+      replicates,
+      execArgv: options.execArgv,
+    });
+    reports.push({
+      workload,
+      memory,
+      timings: cells,
+      clock,
+      lostReplicates: lost.length > 0 ? lost : undefined,
+    });
   }
   return reports;
 }

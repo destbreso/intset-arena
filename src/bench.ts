@@ -40,6 +40,15 @@ export interface OpTiming {
   maxNsPerOp: number;
   rounds: number;
   /**
+   * Every round's figure, unaggregated, in the order the rounds ran.
+   *
+   * A median is enough to print one measurement and not enough to compare two
+   * of them taken in different processes. Pairing replicates needs the samples
+   * themselves: a summary computed inside one process cannot be re-paired
+   * outside it.
+   */
+  samples: number[];
+  /**
    * The harness's own per-call cost, measured in these same rounds. Printed so
    * a reader can see how much headroom a fast row had, rather than taking the
    * guard's word for it.
@@ -239,6 +248,7 @@ export function raceOp<T>(op: OpName, arms: Array<Arm<T>>, options: BenchOptions
       minNsPerOp: Math.min(...samples),
       maxNsPerOp: Math.max(...samples),
       rounds,
+      samples: [...samples],
       floorNsPerOp: floorMedian,
       suspectedElimination:
         nsPerOp < floorMedian * ELIMINATION_MARGIN

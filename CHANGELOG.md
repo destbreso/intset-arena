@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0
+
+**The throughput axis runs in five separate processes and refuses to rank a pair they disagree about.** Until now it timed everything in one process and printed a min-to-max spread across rounds. That spread varies only what a single process can vary, and what a process cannot vary is most of what moves, so the most flattering dispersion available was standing where the uncertainty of the figure beside it should have been.
+
+A replicate is a separate process with its own JIT history and its own moment in time, which is what a reader gets by running the command again. They run sequentially, because replicates in parallel compete for the same cores and are slower together, which is the one thing pairing cannot correct for. Two subjects are called apart only when every replicate agreed on the direction: under the null that they are equally fast each replicate is a coin flip, so unanimity across k has p = 2^(1-k), which is 0.0625 at five.
+
+That rule earns its place immediately. On `uniform n=2000 U=100000`, `set` and `typedfastbitset` came out in **opposite orders on two consecutive runs of the same command**, at median gaps of 1.01x and 1.06x, and the sign test declined both times. The old report would have named a winner twice and a different one each time. A row the replicates could not order now says so in its own cell, not only in a note underneath, because a reader scanning a sorted column does not read notes.
+
+Every table carries two dispersion columns, `within` and `run to run`, and neither bounds the other: on the panel's own output one subject read 14.8% within and 7.3% across while its neighbour read 3.3% and 2.5%. They are not one quantity measured twice.
+
+**This closes the defect the report used to print about itself.** Every workload's races shared one process, so a workload measured late inherited the heap the earlier ones left, and that did not fall equally: identical code read 75.6 microseconds with its workload placed first and 191.0 placed third. A replicate is a fresh process that times one workload and exits, so position in the panel no longer buys a subject anything. The paragraph announcing the bias is gone because the bias is.
+
+**A run that times nothing now says why.** It did not: the built binary shipped without `timing-entry` in the bundle, every child died on startup, and the report came out with no throughput section and no reason, indistinguishable from `--memory-only`. The entry point is in the build, an empty axis is reported as a failure rather than as a decision, and each lost replicate is named with its cause.
+
+The cost is real and worth stating: the throughput axis takes about five times as long, and regenerating `docs/REPORT.md` over the full panel is a job measured in tens of minutes. `--replicates` is the lever, and one process is allowed for a fast local loop, where the report says plainly that it has ordered nothing.
+
+New API: `timeAcrossProcesses`, `poolReplicates`, `pairwise`, `separate`, `fingerprint`, `timingsFor`, `DEFAULT_REPLICATES`, and the `ReplicatedTiming`, `ClockSummary` and `Separation` types. `OpTiming` gains `samples`, the per-round figures a parent needs in order to pair anything. `WorkloadReport` gains `clock` and `lostReplicates`.
+
 ## 0.2.4
 
 Documentation. Adds an API section and collects the limits where a reader finds them, the one-process throughput bias in particular.
