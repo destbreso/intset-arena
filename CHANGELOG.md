@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+
+Documentation. Adds an API section and collects the limits where a reader finds them, the one-process throughput bias in particular.
+
 ## 0.2.3
 
 **Two figures in the README did not reproduce on the machine the README names.** `Set` on the thin workload was printed as 31,216 bytes and the tool reads 20,640, a 51% overstatement; `bitset` on the dense one was printed as 378,752 against a real 349,504. Both were heap-used rows, on the counter the README's own table calls accurate to a fraction of a percent. Corrected from a fresh run.
