@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1
+
+**The sign test's footnote overstated its own multiplicity.** It said a table of this size "expects N separations by chance alone". That is the count under the COMPLETE null, meaning if no pair in the table actually differed, and most pairs in a real panel do differ. So the figure is a ceiling on how many of the separations are noise, not a forecast of how many are, and stating it flatly claimed more than the arithmetic supports.
+
+It now says which it is, and prints the replicate count that would put that ceiling under one, because on a wide panel the honest answer to a close pair is more processes rather than a closer reading of the medians. `cache-arena` 0.5.0 says the same thing the same way; the two harnesses had drifted apart on a sentence they should share.
+
+No measurement changed. `docs/REPORT.md` is regenerated because the tool that writes it changed, and a committed artifact that no longer matches its own generator is the drift this package spends `verify:claims` on.
+
 ## 0.3.0
 
 **The throughput axis runs in five separate processes and refuses to rank a pair they disagree about.** Until now it timed everything in one process and printed a min-to-max spread across rounds. That spread varies only what a single process can vary, and what a process cannot vary is most of what moves, so the most flattering dispersion available was standing where the uncertainty of the figure beside it should have been.

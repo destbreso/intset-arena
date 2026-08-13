@@ -56,36 +56,36 @@ Each workload's races now run in their own processes, which removes a bias this 
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| sorted-array | 3.8 | 1.00x | 5.9% | 2.2% | 76x |
-| set | 5.5 | 1.46x | 4.3% | 2.3% | 111x |
-| roaring-wasm/bulk | 20.8 | 5.48x | 3.5% | 4.1% | 417x |
-| roaring/range-aware | 78.7 | 20.72x | 4.7% | 2.8% | 1575x |
-| roaring/bulk+runOptimize | 79.1 | 20.82x, not ordered against roaring/range-aware | 4.5% | 1.7% | 1582x |
-| roaring/bulk | 80.6 | 21.22x | 3.3% | 2.6% | 1613x |
-| sparse-typedfastbitset | 59169.3 | 15570.87x | 6.3% | 2.0% | 1183386x |
-| bitset | 71991.4 | 18945.10x | 5.6% | 6.7% | 1439827x |
-| typedfastbitset | 89262.1 | 23490.03x | 5.2% | 3.6% | 1785242x |
+| sorted-array | 3.7 | 1.00x | 3.1% | 0.5% | 75x |
+| set | 5.6 | 1.48x | 3.7% | 3.0% | 111x |
+| roaring-wasm/bulk | 20.2 | 5.40x | 2.9% | 0.8% | 404x |
+| roaring/range-aware | 79.0 | 21.12x | 3.0% | 1.3% | 1579x |
+| roaring/bulk+runOptimize | 79.2 | 21.17x, not ordered against roaring/range-aware | 2.9% | 0.9% | 1583x |
+| roaring/bulk | 80.0 | 21.38x, not ordered against roaring/bulk+runOptimize | 2.5% | 1.3% | 1599x |
+| sparse-typedfastbitset | 57071.1 | 15261.28x | 1.1% | 2.3% | 1141422x |
+| bitset | 59892.4 | 16015.71x | 3.3% | 4.3% | 1197847x |
+| typedfastbitset | 83785.5 | 22404.94x | 2.0% | 3.9% | 1675710x |
 
-**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 52.0 ns per call
+**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 43.8 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring-wasm/bulk | 24.0 | 1.00x | 16.5% | 5.0% | 460x |
-| set | 38.8 | 1.62x | 8.9% | 10.9% | 746x |
-| roaring/range-aware | 51.0 | 2.13x | 4.8% | 4.3% | 979x |
-| roaring/bulk+runOptimize | 51.6 | 2.15x, not ordered against roaring/range-aware | 3.6% | 6.1% | 991x |
-| roaring/bulk | 52.4 | 2.19x, not ordered against roaring/bulk+runOptimize | 7.5% | 5.4% | 1006x |
-| sorted-array | 355.3 | 14.83x | 10.2% | 8.8% | 6826x |
-| bitset | 73116.9 | 3052.63x | 9.1% | 14.5% | 1404743x |
-| sparse-typedfastbitset | 74570.9 | 3113.34x, not ordered against bitset | 6.8% | 4.8% | 1432679x |
-| typedfastbitset | 99090.0 | 4137.01x | 4.8% | 4.1% | 1903746x |
+| roaring-wasm/bulk | 22.1 | 1.00x | 7.5% | 4.7% | 505x |
+| set | 35.6 | 1.61x | 5.7% | 2.2% | 813x |
+| roaring/bulk+runOptimize | 46.7 | 2.11x | 3.5% | 1.6% | 1067x |
+| roaring/bulk | 47.0 | 2.12x, not ordered against roaring/bulk+runOptimize | 3.4% | 2.4% | 1074x |
+| roaring/range-aware | 47.8 | 2.16x, not ordered against roaring/bulk | 3.0% | 1.5% | 1092x |
+| sorted-array | 322.7 | 14.60x | 4.1% | 4.8% | 7377x |
+| bitset | 63390.4 | 2867.53x | 2.5% | 18.2% | 1448923x |
+| sparse-typedfastbitset | 71842.5 | 3249.87x, not ordered against bitset | 1.7% | 3.6% | 1642114x |
+| typedfastbitset | 90758.4 | 4105.55x | 1.6% | 1.7% | 2074478x |
 
-> The replicates order **66 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast, so a table this size expects 4.50 separations by chance alone. The rest are unordered, which is a result and not a gap.
-> unordered on **and**: roaring/range-aware against roaring/bulk+runOptimize, 3 of 5 replicates one way, median ratio 1.01x
-> unordered on **and**: roaring/range-aware against roaring/bulk, 4 of 5 replicates one way, median ratio 1.02x
-> unordered on **or**: bitset against sparse-typedfastbitset, 3 of 5 replicates one way, median ratio 1.02x
-> unordered on **or**: roaring/bulk+runOptimize against roaring/bulk, 3 of 5 replicates one way, median ratio 1.00x
-> unordered on **or**: roaring/range-aware against roaring/bulk, 4 of 5 replicates one way, median ratio 1.03x
+> The replicates order **66 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast. If NO pair here actually differed, that rule would still separate about 4.5 of them, so read that as the ceiling on how many of the 66 are noise; 8 replicates would put the ceiling under one. The rest are unordered, which is a result and not a gap.
+> unordered on **and**: roaring/bulk+runOptimize against roaring/bulk, 3 of 5 replicates one way, median ratio 1.01x
+> unordered on **and**: roaring/range-aware against roaring/bulk, 3 of 5 replicates one way, median ratio 1.00x
+> unordered on **and**: roaring/range-aware against roaring/bulk+runOptimize, 4 of 5 replicates one way, median ratio 1.01x
+> unordered on **or**: bitset against sparse-typedfastbitset, 4 of 5 replicates one way, median ratio 1.13x
+> unordered on **or**: roaring/bulk+runOptimize against roaring/bulk, 4 of 5 replicates one way, median ratio 1.01x
 
 ## uniform n=1000 U=1000000000
 
@@ -137,40 +137,40 @@ Arms are interleaved within a race and not across races, so a figure is comparab
 
 Each workload's races now run in their own processes, which removes a bias this report used to carry and describe. When every workload was timed in one process, one measured late inherited the heap the earlier ones left, and that did not fall equally on every subject: on identical code, a pure-JavaScript arm read 75.6 us with its workload placed first and 191.0 us placed third, while the native arm beside it moved from 10.3 to 11.4. Settling the collector between workloads did not recover it. A replicate is a fresh process that times one workload and exits, so position in the panel no longer buys a subject anything.
 
-**and**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 52.0 ns per call
+**and**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 47.9 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| sorted-array | 4.0 | 1.00x | 8.9% | 4.7% | 77x |
-| set | 5.8 | 1.44x | 2.8% | 2.7% | 111x |
-| roaring-wasm/bulk | 21.9 | 5.44x | 11.3% | 4.6% | 420x |
-| roaring/bulk+runOptimize | 77.2 | 19.20x | 4.4% | 3.8% | 1484x |
-| roaring/range-aware | 78.6 | 19.54x, not ordered against roaring/bulk+runOptimize | 7.1% | 4.4% | 1509x |
-| roaring/bulk | 79.5 | 19.76x, not ordered against roaring/range-aware | 4.1% | 3.9% | 1527x |
-| sparse-typedfastbitset | 58811.3 | 14626.77x | 4.9% | 8.0% | 1129900x |
-| typedfastbitset | 74774.0 | 18596.80x | 9.4% | 8.4% | 1436581x |
-| bitset | 76622.7 | 19056.59x, not ordered against typedfastbitset | 13.0% | 14.7% | 1472099x |
+| sorted-array | 3.7 | 1.00x | 4.7% | 0.5% | 78x |
+| set | 5.4 | 1.44x | 2.4% | 1.7% | 113x |
+| roaring-wasm/bulk | 19.6 | 5.25x | 2.3% | 1.4% | 409x |
+| roaring/range-aware | 76.8 | 20.55x | 3.1% | 1.0% | 1604x |
+| roaring/bulk | 77.8 | 20.81x | 3.7% | 1.1% | 1624x |
+| roaring/bulk+runOptimize | 78.2 | 20.94x, not ordered against roaring/bulk | 3.7% | 1.8% | 1634x |
+| sparse-typedfastbitset | 55830.4 | 14937.89x | 1.1% | 1.9% | 1165561x |
+| bitset | 62631.0 | 16757.45x | 1.5% | 1.3% | 1307536x |
+| typedfastbitset | 64783.6 | 17333.41x, not ordered against bitset | 2.3% | 2.7% | 1352476x |
 
-**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 50.0 ns per call
+**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 45.8 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring-wasm/bulk | 24.2 | 1.00x | 10.3% | 1.6% | 485x |
-| set | 40.2 | 1.66x | 10.4% | 5.0% | 804x |
-| roaring/bulk+runOptimize | 49.2 | 2.03x | 10.5% | 2.2% | 983x |
-| roaring/range-aware | 49.4 | 2.04x, not ordered against roaring/bulk+runOptimize | 6.0% | 1.3% | 988x |
-| roaring/bulk | 51.4 | 2.12x, not ordered against roaring/range-aware | 12.7% | 3.8% | 1029x |
-| sorted-array | 346.0 | 14.27x | 7.7% | 6.7% | 6919x |
-| bitset | 65671.1 | 2709.25x | 12.7% | 7.7% | 1313422x |
-| sparse-typedfastbitset | 73532.2 | 3033.56x | 3.6% | 11.7% | 1470645x |
-| typedfastbitset | 76684.7 | 3163.61x, not ordered against sparse-typedfastbitset | 4.1% | 8.3% | 1533694x |
+| roaring-wasm/bulk | 22.6 | 1.00x | 7.5% | 2.6% | 494x |
+| set | 35.7 | 1.58x | 10.1% | 7.9% | 779x |
+| roaring/bulk+runOptimize | 45.2 | 2.00x | 1.7% | 2.2% | 986x |
+| roaring/range-aware | 46.0 | 2.03x, not ordered against roaring/bulk+runOptimize | 3.1% | 1.7% | 1003x |
+| roaring/bulk | 46.3 | 2.05x, not ordered against roaring/range-aware | 3.5% | 1.2% | 1011x |
+| sorted-array | 304.4 | 13.46x | 6.0% | 2.4% | 6647x |
+| bitset | 52945.7 | 2340.79x | 6.4% | 3.0% | 1156019x |
+| sparse-typedfastbitset | 70642.8 | 3123.20x | 1.6% | 2.3% | 1542419x |
+| typedfastbitset | 70870.2 | 3133.25x, not ordered against sparse-typedfastbitset | 1.0% | 1.7% | 1547385x |
 
-> The replicates order **66 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast, so a table this size expects 4.50 separations by chance alone. The rest are unordered, which is a result and not a gap.
-> unordered on **and**: typedfastbitset against bitset, 3 of 5 replicates one way, median ratio 1.06x
-> unordered on **and**: roaring/range-aware against roaring/bulk, 3 of 5 replicates one way, median ratio 1.00x
-> unordered on **and**: roaring/bulk+runOptimize against roaring/range-aware, 4 of 5 replicates one way, median ratio 1.02x
+> The replicates order **65 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast. If NO pair here actually differed, that rule would still separate about 4.5 of them, so read that as the ceiling on how many of the 65 are noise; 8 replicates would put the ceiling under one. The rest are unordered, which is a result and not a gap.
+> unordered on **and**: bitset against typedfastbitset, 4 of 5 replicates one way, median ratio 1.03x
+> unordered on **and**: roaring/bulk against roaring/bulk+runOptimize, 4 of 5 replicates one way, median ratio 1.01x
+> unordered on **and**: roaring/range-aware against roaring/bulk+runOptimize, 4 of 5 replicates one way, median ratio 1.01x
 > unordered on **or**: roaring/bulk+runOptimize against roaring/range-aware, 3 of 5 replicates one way, median ratio 1.01x
-> unordered on **or**: sparse-typedfastbitset against typedfastbitset, 4 of 5 replicates one way, median ratio 1.03x
+> unordered on **or**: sparse-typedfastbitset against typedfastbitset, 4 of 5 replicates one way, median ratio 1.01x
 
 ## uniform n=100000 U=10000000
 
@@ -227,32 +227,32 @@ Each workload's races now run in their own processes, which removes a bias this 
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring/bulk | 100.8 | 1.00x | 3.2% | 2.0% | 1668x |
-| roaring/bulk+runOptimize | 105.5 | 1.05x | 4.1% | 1.2% | 1745x |
-| roaring/range-aware | 110.1 | 1.09x | 3.7% | 1.9% | 1821x |
-| roaring-wasm/bulk | 122.0 | 1.21x | 3.1% | 1.1% | 2018x |
-| sorted-array | 358.2 | 3.55x | 26.4% | 1.1% | 5926x |
-| bitset | 869.1 | 8.62x | 18.7% | 3.7% | 14377x |
-| sparse-typedfastbitset | 904.5 | 8.97x | 9.3% | 2.4% | 14963x |
-| typedfastbitset | 1187.0 | 11.77x | 10.9% | 4.4% | 19636x |
-| set | 2218.9 | 22.01x | 9.6% | 2.1% | 36706x |
+| roaring/bulk | 102.8 | 1.00x | 3.3% | 2.0% | 1701x |
+| roaring/bulk+runOptimize | 105.0 | 1.02x | 3.9% | 0.8% | 1737x |
+| roaring/range-aware | 108.5 | 1.05x, not ordered against roaring/bulk+runOptimize | 3.5% | 2.2% | 1794x |
+| roaring-wasm/bulk | 122.2 | 1.19x | 3.6% | 2.4% | 2021x |
+| sorted-array | 356.2 | 3.46x | 27.6% | 2.1% | 5893x |
+| bitset | 855.5 | 8.32x | 18.6% | 1.3% | 14152x |
+| sparse-typedfastbitset | 888.9 | 8.64x | 10.2% | 2.1% | 14705x |
+| typedfastbitset | 1187.7 | 11.55x | 11.5% | 3.6% | 19648x |
+| set | 2247.7 | 21.85x | 7.8% | 2.6% | 37183x |
 
-**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 52.1 ns per call
+**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 54.1 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring-wasm/bulk | 124.2 | 1.00x | 6.2% | 3.9% | 2385x |
-| roaring/bulk | 129.4 | 1.04x | 2.6% | 2.0% | 2483x |
-| roaring/bulk+runOptimize | 134.5 | 1.08x | 3.2% | 1.7% | 2581x |
-| roaring/range-aware | 138.4 | 1.11x | 3.6% | 1.7% | 2656x |
-| bitset | 1040.6 | 8.38x | 7.5% | 6.3% | 19972x |
-| sparse-typedfastbitset | 1092.7 | 8.80x, not ordered against bitset | 1.3% | 0.5% | 20973x |
-| typedfastbitset | 1273.7 | 10.25x | 1.8% | 0.9% | 24448x |
-| sorted-array | 1468.5 | 11.82x | 6.6% | 4.0% | 28186x |
-| set | 6981.5 | 56.19x | 1.9% | 3.3% | 134001x |
+| roaring-wasm/bulk | 121.0 | 1.00x | 7.1% | 1.5% | 2234x |
+| roaring/bulk | 125.0 | 1.03x | 4.9% | 2.4% | 2309x |
+| roaring/bulk+runOptimize | 129.7 | 1.07x | 3.3% | 1.3% | 2395x |
+| roaring/range-aware | 132.6 | 1.10x | 2.3% | 1.1% | 2449x |
+| bitset | 1023.5 | 8.46x | 5.7% | 1.1% | 18900x |
+| sparse-typedfastbitset | 1075.6 | 8.89x | 1.3% | 0.9% | 19864x |
+| typedfastbitset | 1258.5 | 10.40x | 1.3% | 0.6% | 23241x |
+| sorted-array | 1394.3 | 11.52x | 7.5% | 8.2% | 25749x |
+| set | 6691.0 | 55.30x | 1.6% | 1.5% | 123563x |
 
-> The replicates order **71 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast, so a table this size expects 4.50 separations by chance alone. The rest are unordered, which is a result and not a gap.
-> unordered on **or**: bitset against sparse-typedfastbitset, 4 of 5 replicates one way, median ratio 1.05x
+> The replicates order **71 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast. If NO pair here actually differed, that rule would still separate about 4.5 of them, so read that as the ceiling on how many of the 71 are noise; 8 replicates would put the ceiling under one. The rest are unordered, which is a result and not a gap.
+> unordered on **and**: roaring/bulk+runOptimize against roaring/range-aware, 4 of 5 replicates one way, median ratio 1.04x
 
 ## uniform n=1000000 U=10000000
 
@@ -304,38 +304,37 @@ Arms are interleaved within a race and not across races, so a figure is comparab
 
 Each workload's races now run in their own processes, which removes a bias this report used to carry and describe. When every workload was timed in one process, one measured late inherited the heap the earlier ones left, and that did not fall equally on every subject: on identical code, a pure-JavaScript arm read 75.6 us with its workload placed first and 191.0 us placed third, while the native arm beside it moved from 10.3 to 11.4. Settling the collector between workloads did not recover it. A replicate is a fresh process that times one workload and exits, so position in the panel no longer buys a subject anything.
 
-**and**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 75.0 ns per call
+**and**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 68.8 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring/range-aware | 553.2 | 1.00x | 8.3% | 6.1% | 7375x |
-| roaring/bulk+runOptimize | 564.4 | 1.02x, not ordered against roaring/range-aware | 6.5% | 3.5% | 7526x |
-| roaring/bulk | 601.6 | 1.09x | 6.0% | 4.4% | 8022x |
-| typedfastbitset | 701.1 | 1.27x | 2.0% | 1.8% | 9348x |
-| sparse-typedfastbitset | 804.7 | 1.45x | 9.4% | 7.2% | 10729x |
-| bitset | 1050.4 | 1.90x | 9.6% | 3.2% | 14005x |
-| roaring-wasm/bulk | 2217.2 | 4.01x | 1.2% | 2.2% | 29563x |
-| sorted-array | 4071.3 | 7.36x | 8.4% | 2.6% | 54284x |
-| set | 44622.3 | 80.67x | 7.1% | 16.5% | 594963x |
+| roaring/range-aware | 533.8 | 1.00x | 8.6% | 4.4% | 7764x |
+| roaring/bulk+runOptimize | 550.7 | 1.03x, not ordered against roaring/range-aware | 6.6% | 2.0% | 8010x |
+| roaring/bulk | 583.1 | 1.09x | 4.1% | 2.2% | 8481x |
+| typedfastbitset | 678.5 | 1.27x | 1.9% | 0.5% | 9869x |
+| sparse-typedfastbitset | 761.5 | 1.43x | 3.0% | 0.9% | 11076x |
+| bitset | 994.4 | 1.86x | 2.6% | 1.1% | 14464x |
+| roaring-wasm/bulk | 2214.1 | 4.15x | 1.4% | 1.3% | 32205x |
+| sorted-array | 4019.8 | 7.53x | 1.4% | 0.4% | 58470x |
+| set | 42265.9 | 79.18x | 5.1% | 3.0% | 614777x |
 
-**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 81.3 ns per call
+**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 77.1 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring/bulk+runOptimize | 167.3 | 1.00x | 24.9% | 20.0% | 2059x |
-| roaring/bulk | 186.1 | 1.11x, not ordered against roaring/bulk+runOptimize | 28.2% | 15.6% | 2290x |
-| roaring/range-aware | 635.6 | 3.80x | 30.4% | 24.3% | 7823x |
-| typedfastbitset | 770.9 | 4.61x | 6.2% | 3.3% | 9487x |
-| bitset | 818.2 | 4.89x, not ordered against typedfastbitset | 12.9% | 6.6% | 10071x |
-| sparse-typedfastbitset | 1101.4 | 6.58x | 5.8% | 6.0% | 13556x |
-| roaring-wasm/bulk | 1738.4 | 10.39x | 2.2% | 2.5% | 21396x |
-| sorted-array | 15396.4 | 92.05x | 10.4% | 6.0% | 189494x |
-| set | 128784.8 | 769.93x | 6.9% | 12.2% | 1585044x |
+| roaring/bulk | 129.3 | 1.00x | 6.4% | 4.1% | 1677x |
+| roaring/bulk+runOptimize | 136.9 | 1.06x | 5.1% | 1.3% | 1776x |
+| roaring/range-aware | 419.3 | 3.24x | 4.2% | 4.9% | 5438x |
+| bitset | 715.6 | 5.53x | 5.8% | 3.5% | 9281x |
+| typedfastbitset | 728.8 | 5.64x, not ordered against bitset | 1.1% | 1.5% | 9453x |
+| sparse-typedfastbitset | 1045.9 | 8.09x | 2.4% | 1.1% | 13565x |
+| roaring-wasm/bulk | 1686.1 | 13.04x | 1.8% | 1.1% | 21869x |
+| sorted-array | 12557.1 | 97.12x | 6.1% | 1.4% | 162868x |
+| set | 97318.2 | 752.71x | 6.4% | 3.0% | 1262233x |
 
-> The replicates order **69 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast, so a table this size expects 4.50 separations by chance alone. The rest are unordered, which is a result and not a gap.
-> unordered on **and**: roaring/range-aware against roaring/bulk+runOptimize, 4 of 5 replicates one way, median ratio 1.04x
-> unordered on **or**: roaring/bulk+runOptimize against roaring/bulk, 3 of 5 replicates one way, median ratio 1.04x
-> unordered on **or**: typedfastbitset against bitset, 4 of 5 replicates one way, median ratio 1.05x
+> The replicates order **70 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast. If NO pair here actually differed, that rule would still separate about 4.5 of them, so read that as the ceiling on how many of the 70 are noise; 8 replicates would put the ceiling under one. The rest are unordered, which is a result and not a gap.
+> unordered on **and**: roaring/range-aware against roaring/bulk+runOptimize, 4 of 5 replicates one way, median ratio 1.01x
+> unordered on **or**: bitset against typedfastbitset, 4 of 5 replicates one way, median ratio 1.02x
 
 ## clustered 1000x1000 U=10000000
 
@@ -388,38 +387,37 @@ Arms are interleaved within a race and not across races, so a figure is comparab
 
 Each workload's races now run in their own processes, which removes a bias this report used to carry and describe. When every workload was timed in one process, one measured late inherited the heap the earlier ones left, and that did not fall equally on every subject: on identical code, a pure-JavaScript arm read 75.6 us with its workload placed first and 191.0 us placed third, while the native arm beside it moved from 10.3 to 11.4. Settling the collector between workloads did not recover it. A replicate is a fresh process that times one workload and exits, so position in the panel no longer buys a subject anything.
 
-**and**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 75.0 ns per call
+**and**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 70.8 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring/range-aware | 11.9 | 1.00x | 5.1% | 3.9% | 159x |
-| roaring/bulk+runOptimize | 12.1 | 1.01x | 3.4% | 3.3% | 161x |
-| roaring/bulk | 231.7 | 19.42x | 19.9% | 4.5% | 3090x |
-| bitset | 686.9 | 57.55x | 7.0% | 5.6% | 9159x |
-| typedfastbitset | 779.7 | 65.33x | 3.0% | 1.4% | 10396x |
-| sparse-typedfastbitset | 780.9 | 65.43x, not ordered against typedfastbitset | 5.1% | 2.6% | 10412x |
-| roaring-wasm/bulk | 1553.3 | 130.14x | 3.4% | 1.3% | 20710x |
-| sorted-array | 8860.4 | 742.36x | 15.1% | 3.7% | 118138x |
-| set | 99399.7 | 8328.14x | 6.8% | 4.7% | 1325329x |
+| roaring/range-aware | 11.2 | 1.00x | 4.0% | 2.7% | 158x |
+| roaring/bulk+runOptimize | 11.4 | 1.02x, not ordered against roaring/range-aware | 3.2% | 1.1% | 160x |
+| roaring/bulk | 194.1 | 17.34x | 4.4% | 5.2% | 2742x |
+| bitset | 613.3 | 54.79x | 2.7% | 2.2% | 8663x |
+| typedfastbitset | 729.8 | 65.19x | 2.0% | 0.8% | 10307x |
+| sparse-typedfastbitset | 742.3 | 66.31x, not ordered against typedfastbitset | 2.9% | 2.0% | 10485x |
+| roaring-wasm/bulk | 1478.7 | 132.10x | 0.8% | 0.9% | 20886x |
+| sorted-array | 6632.5 | 592.52x | 2.7% | 2.2% | 93680x |
+| set | 75181.1 | 6716.35x | 2.0% | 3.5% | 1061880x |
 
-**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 66.7 ns per call
+**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 58.4 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring/range-aware | 14.2 | 1.00x | 5.4% | 3.1% | 212x |
-| roaring/bulk+runOptimize | 14.2 | 1.00x, not ordered against roaring/range-aware | 7.3% | 5.8% | 213x |
-| roaring/bulk | 529.0 | 37.38x | 9.0% | 3.4% | 7938x |
-| bitset | 629.9 | 44.51x | 24.6% | 31.2% | 9451x |
-| typedfastbitset | 809.9 | 57.23x, not ordered against bitset | 2.2% | 1.8% | 12152x |
-| sparse-typedfastbitset | 1001.6 | 70.78x | 5.2% | 2.6% | 15028x |
-| roaring-wasm/bulk | 1807.0 | 127.68x | 6.1% | 7.2% | 27111x |
-| sorted-array | 9167.2 | 647.76x | 11.5% | 7.1% | 137542x |
-| set | 83428.2 | 5895.11x | 13.5% | 7.5% | 1251736x |
+| roaring/range-aware | 13.1 | 1.00x | 2.3% | 0.9% | 225x |
+| roaring/bulk+runOptimize | 13.3 | 1.01x | 3.4% | 0.5% | 228x |
+| roaring/bulk | 486.1 | 37.08x | 2.4% | 2.3% | 8331x |
+| bitset | 581.3 | 44.34x | 4.8% | 2.4% | 9962x |
+| typedfastbitset | 767.3 | 58.54x | 1.0% | 0.8% | 13150x |
+| sparse-typedfastbitset | 928.7 | 70.85x | 1.5% | 0.7% | 15916x |
+| roaring-wasm/bulk | 1744.4 | 133.08x | 1.1% | 1.0% | 29896x |
+| sorted-array | 7686.3 | 586.37x | 2.8% | 2.3% | 131727x |
+| set | 64549.4 | 4924.32x | 4.7% | 1.7% | 1106246x |
 
-> The replicates order **69 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast, so a table this size expects 4.50 separations by chance alone. The rest are unordered, which is a result and not a gap.
-> unordered on **and**: typedfastbitset against sparse-typedfastbitset, 3 of 5 replicates one way, median ratio 1.00x
-> unordered on **or**: roaring/range-aware against roaring/bulk+runOptimize, 3 of 5 replicates one way, median ratio 1.01x
-> unordered on **or**: bitset against typedfastbitset, 4 of 5 replicates one way, median ratio 1.29x
+> The replicates order **70 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast. If NO pair here actually differed, that rule would still separate about 4.5 of them, so read that as the ceiling on how many of the 70 are noise; 8 replicates would put the ceiling under one. The rest are unordered, which is a result and not a gap.
+> unordered on **and**: typedfastbitset against sparse-typedfastbitset, 4 of 5 replicates one way, median ratio 1.01x
+> unordered on **and**: roaring/range-aware against roaring/bulk+runOptimize, 4 of 5 replicates one way, median ratio 1.02x
 
 ## solid run n=1000000 U=10000000
 
@@ -472,37 +470,37 @@ Arms are interleaved within a race and not across races, so a figure is comparab
 
 Each workload's races now run in their own processes, which removes a bias this report used to carry and describe. When every workload was timed in one process, one measured late inherited the heap the earlier ones left, and that did not fall equally on every subject: on identical code, a pure-JavaScript arm read 75.6 us with its workload placed first and 191.0 us placed third, while the native arm beside it moved from 10.3 to 11.4. Settling the collector between workloads did not recover it. A replicate is a fresh process that times one workload and exits, so position in the panel no longer buys a subject anything.
 
-**and**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 73.0 ns per call
+**and**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 68.8 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring/range-aware | 1.1 | 1.00x | 6.4% | 2.6% | 16x |
-| roaring/bulk+runOptimize | 1.2 | 1.08x | 6.4% | 4.9% | 17x |
-| roaring/bulk | 20.2 | 17.57x | 29.2% | 9.3% | 276x |
-| typedfastbitset | 72.9 | 63.49x | 46.5% | 14.3% | 999x |
-| sparse-typedfastbitset | 78.4 | 68.28x, not ordered against typedfastbitset | 31.7% | 15.0% | 1075x |
-| bitset | 159.6 | 139.00x | 118.7% | 101.1% | 2187x |
-| roaring-wasm/bulk | 189.4 | 165.00x, not ordered against bitset | 4.0% | 2.9% | 2596x |
-| sorted-array | 8612.8 | 7502.75x | 12.6% | 12.3% | 118064x |
-| set | 108300.4 | 94342.45x | 13.0% | 8.3% | 1484584x |
+| roaring/range-aware | 1.1 | 1.00x | 3.7% | 3.4% | 16x |
+| roaring/bulk+runOptimize | 1.2 | 1.04x | 3.6% | 2.2% | 17x |
+| roaring/bulk | 10.3 | 9.19x | 8.4% | 13.9% | 150x |
+| sparse-typedfastbitset | 64.1 | 57.09x | 31.2% | 7.9% | 932x |
+| typedfastbitset | 64.3 | 57.28x, not ordered against sparse-typedfastbitset | 32.7% | 9.5% | 936x |
+| bitset | 140.7 | 125.32x | 48.8% | 75.8% | 2047x |
+| roaring-wasm/bulk | 183.0 | 162.94x, not ordered against bitset | 2.5% | 1.1% | 2661x |
+| sorted-array | 7010.1 | 6242.84x | 7.3% | 2.5% | 101965x |
+| set | 80443.1 | 71638.72x | 3.1% | 1.9% | 1170082x |
 
-**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 60.4 ns per call
+**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 58.3 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring/range-aware | 1.1 | 1.00x | 4.0% | 2.5% | 19x |
-| roaring/bulk+runOptimize | 1.3 | 1.13x | 10.5% | 4.6% | 21x |
-| roaring/bulk | 20.5 | 17.83x | 37.8% | 13.3% | 339x |
-| typedfastbitset | 95.3 | 83.01x | 16.6% | 3.4% | 1578x |
-| sparse-typedfastbitset | 106.8 | 93.01x | 2.4% | 4.0% | 1768x |
-| bitset | 170.3 | 148.36x | 15.5% | 5.4% | 2820x |
-| roaring-wasm/bulk | 191.0 | 166.43x | 3.3% | 10.0% | 3163x |
-| sorted-array | 9717.0 | 8464.99x | 19.5% | 8.1% | 160877x |
-| set | 97275.1 | 84741.79x | 9.4% | 3.3% | 1610515x |
+| roaring/range-aware | 1.1 | 1.00x | 3.6% | 2.5% | 19x |
+| roaring/bulk+runOptimize | 1.2 | 1.07x | 3.2% | 1.2% | 20x |
+| roaring/bulk | 10.5 | 9.61x | 19.1% | 5.7% | 180x |
+| typedfastbitset | 89.0 | 81.33x | 1.8% | 0.6% | 1526x |
+| sparse-typedfastbitset | 100.3 | 91.72x | 2.0% | 0.9% | 1721x |
+| bitset | 157.7 | 144.20x | 4.2% | 2.0% | 2705x |
+| roaring-wasm/bulk | 179.9 | 164.51x | 2.8% | 0.8% | 3086x |
+| sorted-array | 7847.4 | 7174.78x | 4.0% | 1.2% | 134604x |
+| set | 68123.2 | 62284.05x | 2.4% | 1.5% | 1168494x |
 
-> The replicates order **70 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast, so a table this size expects 4.50 separations by chance alone. The rest are unordered, which is a result and not a gap.
+> The replicates order **70 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast. If NO pair here actually differed, that rule would still separate about 4.5 of them, so read that as the ceiling on how many of the 70 are noise; 8 replicates would put the ceiling under one. The rest are unordered, which is a result and not a gap.
 > unordered on **and**: sparse-typedfastbitset against typedfastbitset, 3 of 5 replicates one way, median ratio 1.00x
-> unordered on **and**: bitset against roaring-wasm/bulk, 4 of 5 replicates one way, median ratio 1.18x
+> unordered on **and**: bitset against roaring-wasm/bulk, 4 of 5 replicates one way, median ratio 1.30x
 
 ## dense 50% U=1000000
 
@@ -554,37 +552,37 @@ Arms are interleaved within a race and not across races, so a figure is comparab
 
 Each workload's races now run in their own processes, which removes a bias this report used to carry and describe. When every workload was timed in one process, one measured late inherited the heap the earlier ones left, and that did not fall equally on every subject: on identical code, a pure-JavaScript arm read 75.6 us with its workload placed first and 191.0 us placed third, while the native arm beside it moved from 10.3 to 11.4. Settling the collector between workloads did not recover it. A replicate is a fresh process that times one workload and exits, so position in the panel no longer buys a subject anything.
 
-**and**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 66.7 ns per call
+**and**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 64.6 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring/range-aware | 16.9 | 1.00x | 50.3% | 30.0% | 253x |
-| roaring/bulk | 18.0 | 1.07x, not ordered against roaring/range-aware | 44.1% | 35.8% | 270x |
-| roaring/bulk+runOptimize | 20.7 | 1.23x, not ordered against roaring/bulk | 52.5% | 28.9% | 311x |
-| sparse-typedfastbitset | 74.5 | 4.41x | 44.9% | 13.6% | 1118x |
-| typedfastbitset | 83.5 | 4.95x, not ordered against sparse-typedfastbitset | 44.5% | 17.0% | 1253x |
-| bitset | 128.1 | 7.59x | 53.1% | 6.7% | 1922x |
-| roaring-wasm/bulk | 190.0 | 11.25x | 7.1% | 2.1% | 2850x |
-| sorted-array | 3629.1 | 214.93x | 19.5% | 12.9% | 54450x |
-| set | 37449.5 | 2217.86x | 12.2% | 11.2% | 561883x |
+| roaring/bulk+runOptimize | 10.0 | 1.00x | 26.7% | 13.3% | 155x |
+| roaring/bulk | 10.2 | 1.02x, not ordered against roaring/bulk+runOptimize | 6.2% | 7.7% | 158x |
+| roaring/range-aware | 12.1 | 1.21x, not ordered against roaring/bulk | 25.8% | 13.5% | 188x |
+| sparse-typedfastbitset | 54.4 | 5.43x | 32.4% | 2.5% | 842x |
+| typedfastbitset | 62.2 | 6.22x | 32.9% | 2.1% | 963x |
+| bitset | 84.1 | 8.40x | 34.9% | 17.0% | 1301x |
+| roaring-wasm/bulk | 180.4 | 18.03x | 2.2% | 0.6% | 2793x |
+| sorted-array | 2836.9 | 283.45x | 19.0% | 8.3% | 43914x |
+| set | 22344.2 | 2232.56x | 2.1% | 2.4% | 345885x |
 
-**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 60.5 ns per call
+**or**, median of 7 interleaved rounds in each of 5 separate processes, against a measured harness floor of 54.2 ns per call
 
 | subject | us per call | vs best | within | run to run | vs floor |
 |---|---|---|---|---|---|
-| roaring/bulk+runOptimize | 21.8 | 1.00x | 77.0% | 32.8% | 360x |
-| roaring/bulk | 23.9 | 1.10x, not ordered against roaring/bulk+runOptimize | 73.2% | 43.0% | 396x |
-| roaring/range-aware | 25.5 | 1.17x, not ordered against roaring/bulk | 79.6% | 24.4% | 421x |
-| sparse-typedfastbitset | 89.4 | 4.11x | 6.6% | 1.1% | 1479x |
-| typedfastbitset | 96.0 | 4.41x | 7.3% | 2.6% | 1589x |
-| bitset | 164.4 | 7.56x | 51.9% | 5.9% | 2720x |
-| roaring-wasm/bulk | 186.5 | 8.57x | 1.7% | 3.9% | 3085x |
-| sorted-array | 7165.7 | 329.36x | 10.4% | 5.3% | 118539x |
-| set | 54368.1 | 2498.96x | 9.4% | 8.0% | 899389x |
+| roaring/bulk+runOptimize | 8.7 | 1.00x | 7.3% | 10.9% | 161x |
+| roaring/range-aware | 8.9 | 1.02x, not ordered against roaring/bulk+runOptimize | 6.3% | 18.4% | 164x |
+| roaring/bulk | 10.0 | 1.14x, not ordered against roaring/range-aware | 12.0% | 4.6% | 185x |
+| sparse-typedfastbitset | 84.2 | 9.62x | 4.5% | 1.8% | 1553x |
+| typedfastbitset | 87.4 | 9.99x | 1.9% | 1.1% | 1612x |
+| bitset | 141.1 | 16.13x | 11.1% | 2.5% | 2604x |
+| roaring-wasm/bulk | 178.5 | 20.40x | 2.4% | 1.4% | 3293x |
+| sorted-array | 6150.2 | 703.04x | 1.5% | 1.1% | 113472x |
+| set | 38011.2 | 4345.15x | 1.5% | 3.0% | 701313x |
 
-> The replicates order **66 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast, so a table this size expects 4.50 separations by chance alone. The rest are unordered, which is a result and not a gap.
-> unordered on **and**: roaring/bulk against roaring/bulk+runOptimize, 3 of 5 replicates one way, median ratio 1.29x
-> unordered on **and**: roaring/bulk against roaring/range-aware, 3 of 5 replicates one way, median ratio 1.01x
-> unordered on **and**: roaring/range-aware against roaring/bulk+runOptimize, 3 of 5 replicates one way, median ratio 1.22x
-> unordered on **and**: sparse-typedfastbitset against typedfastbitset, 4 of 5 replicates one way, median ratio 1.12x
-> unordered on **or**: roaring/bulk+runOptimize against roaring/bulk, 3 of 5 replicates one way, median ratio 1.19x
+> The replicates order **67 of 72** pairs. Two subjects are called apart only when every one of the 5 replicates agreed on the direction, which is p = 0.0625 per pair under the null that they are equally fast. If NO pair here actually differed, that rule would still separate about 4.5 of them, so read that as the ceiling on how many of the 67 are noise; 8 replicates would put the ceiling under one. The rest are unordered, which is a result and not a gap.
+> unordered on **and**: roaring/bulk+runOptimize against roaring/bulk, 3 of 5 replicates one way, median ratio 1.03x
+> unordered on **and**: roaring/bulk against roaring/range-aware, 4 of 5 replicates one way, median ratio 1.06x
+> unordered on **and**: roaring/bulk+runOptimize against roaring/range-aware, 4 of 5 replicates one way, median ratio 1.08x
+> unordered on **or**: roaring/range-aware against roaring/bulk, 4 of 5 replicates one way, median ratio 1.15x
+> unordered on **or**: roaring/bulk+runOptimize against roaring/range-aware, 4 of 5 replicates one way, median ratio 1.01x

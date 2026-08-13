@@ -232,12 +232,24 @@ export function renderTimings(timings: readonly ReplicatedTiming[], clock?: Cloc
           "ordered. Raise the replicate count before quoting a ranking.",
       );
     } else {
+      // `expectedSpurious` is the count under the COMPLETE null: if no pair in
+      // the table actually differed. Most of them do differ, so it is a ceiling
+      // and not a forecast, and "expects N by chance" stated flatly overstates
+      // it. The k that would push that ceiling under one goes beside it,
+      // because on a wide panel the honest answer to a close pair is more
+      // processes rather than a closer reading of the medians.
+      const needed = clock.pairs > 1 ? Math.ceil(1 + Math.log2(clock.pairs)) : 2;
       out.push(
         `> The replicates order **${clock.separated} of ${clock.pairs}** pairs. Two subjects are ` +
           `called apart only when every one of the ${clock.replicates} replicates agreed on the ` +
           `direction, which is p = ${clock.alpha.toFixed(4)} per pair under the null that they are ` +
-          `equally fast, so a table this size expects ${clock.expectedSpurious.toFixed(2)} separations ` +
-          "by chance alone. The rest are unordered, which is a result and not a gap.",
+          `equally fast. If NO pair here actually differed, that rule would still separate about ` +
+          `${clock.expectedSpurious.toFixed(1)} of them, so read that as the ceiling on how many of ` +
+          `the ${clock.separated} are noise` +
+          (needed > clock.replicates
+            ? `; ${needed} replicates would put the ceiling under one.`
+            : ", which is already under one.") +
+          " The rest are unordered, which is a result and not a gap.",
       );
       for (const pair of clock.unresolved.slice(0, 5)) {
         out.push(
